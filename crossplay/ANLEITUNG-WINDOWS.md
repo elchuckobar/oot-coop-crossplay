@@ -48,13 +48,14 @@ Damit Chuck bei dir als Link erscheint.
 
 (Bei `.nsp`/`.xci` statt `.nup`: siehe `SETUP.md` im Kit, Abschnitt „Dump RomFS“.)
 
-## 5. Mit Chuck spielen (gleiches WLAN)
-**Chuck hostet** auf dem Mac: „OOT Co-op“ → Menüleiste **Multiplayer → Host LAN → Copy invite**. Er schickt dir die Einladung (oder IP-Adresse + Passwort).
+## 5. Mit Chuck spielen
+Chuck hostet auf dem Mac und schickt dir **eine Zeile** oder **einen Code**. Du machst immer dasselbe:
 
 1. `Join.bat` doppelklicken.
-2. Die **Einladung einfügen** (oder Chucks IP-Adresse, z. B. `192.168.178.23`).
-3. Fragt es nach einem Passwort: das aus Chucks Host-Fenster.
-4. Im Spiel siehst du Chuck mit Namensschild. **Enter** öffnet den Chat, **Tab** gedrückt halten zeigt die Spielerliste, **F7** das Co-op-Panel (Ping).
+2. Bei „Invite code or host's address“ das Erhaltene einfügen (Rechtsklick oder Strg+V) und Enter.
+   - Eine Zeile wie `192.168.178.23:27510 ABCDEFGH…` (gleiches WLAN) oder `100.x.y.z:27510 ABCDEFGH…` (Tailscale): Adresse und Passwort werden beide übernommen.
+   - Ein langer Code aus Buchstaben (Host online): das ist der Einladungscode, Passwort steckt drin.
+3. Spielername eingeben, fertig. Im Spiel siehst du Chuck mit Namensschild. **Enter** öffnet den Chat, **Tab** gedrückt halten zeigt die Spielerliste, **F7** das Co-op-Panel (Ping).
 
 **Wenn Join.bat nicht verbindet:** die Werte direkt in `emulator\user\config\coop.ini` eintragen und `play.cmd` starten:
 ```ini
@@ -64,7 +65,11 @@ name = DeinName
 password = <Passwort von Chuck>
 ```
 
-**Umgekehrt hosten** (falls Chucks Host nicht geht): `Host.bat` starten, es zeigt eine Einladung bzw. deine Adresse. Chuck tritt am Mac mit **Multiplayer → Join** bei. Laut Mac-Fork kann der Beitritt vom Mac aus bei „Connecting“ hängen, daher zuerst Chuck hosten lassen.
+**Umgekehrt hosten** (falls Chucks Host nicht geht): `Host.bat` starten. Es zeigt eine Einladung bzw. deine Adresse. Chuck tritt am Mac mit **Multiplayer → Join** bei. Laut Mac-Fork kann der Beitritt vom Mac aus bei „Connecting“ hängen, daher zuerst Chuck hosten lassen.
+
+### Übers Internet
+- **Tailscale (empfohlen):** Tailscale installieren (tailscale.com/download), anmelden, Chucks Freigabe annehmen bzw. in sein Tailnet. Dann wie oben mit der `100.x`-Zeile von Chuck. Fragt die Windows-Firewall: für `lichii.exe` **private und öffentliche** Netzwerke erlauben.
+- **Ohne VPN:** Chuck nutzt „Host online“ und schickt dir den Einladungscode. Klappt nicht bei jedem Internetanschluss; dann Tailscale.
 
 ## 6. Spielstände
 - **Der Spielstand des Hosts zählt.** Lädt der Host einen Spielstand, springen alle dahin.
@@ -76,11 +81,6 @@ password = <Passwort von Chuck>
 - Im Kit ist das automatische Update **aus** (`auto_update = no` in `coop-options.ini`). So lassen.
 - **Kein** `Update.bat` ausführen und nichts vom offiziellen Squadala-Repo installieren.
 - Neue Versionen kommen nur als neues Kit aus Chucks Repo, und dann aktualisiert Chuck seinen Mac gleichzeitig.
-
-## Später: übers Internet mit Tailscale
-1. Beide installieren Tailscale (tailscale.com/download) und melden sich an; Chuck teilt dir sein Gerät (oder lädt dich in sein Tailnet ein).
-2. Chuck hostet wie oben. Du nutzt in `Join.bat` bzw. `coop.ini` seine **Tailscale-Adresse** (`100.x.x.x`) statt der WLAN-IP.
-3. Windows-Firewall: für `lichii.exe` und `coop_server.exe` **private und öffentliche** Netzwerke erlauben.
 
 ## Wenn etwas nicht geht
 - Log: `collect-logs.cmd` erzeugt ein ZIP mit maskierten Logs. Nicht öffentlich hochladen.

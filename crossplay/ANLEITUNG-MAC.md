@@ -21,25 +21,34 @@ Voraussetzungen: Apple-Silicon-Mac, eine **funktionierende nxnative-App** des Sp
 3. Das Skript fragt nach zwei Pfaden: einfach die **nxnative-App** und danach die **.nup** ins Terminal-Fenster ziehen, jeweils Enter.
 4. Es baut den Puppet-Pack aus deinen Spieldaten, kompiliert die Co-op-Bibliotheken und legt **„OOT Co-op“** in `~/Applications` an.
 
-## Hosten (empfohlen)
+## Hosten im gleichen WLAN
 1. **OOT Co-op** im Finder öffnen (`~/Applications`).
 2. Menüleiste: **Multiplayer → Host LAN**, dann **Copy invite**.
-3. Die Einladung privat an deinen Kumpel schicken. Er fügt sie in `Join.bat` ein.
-4. Falls die Einladung bei ihm nicht klappt: gib ihm deine IP (Systemeinstellungen → WLAN → Details) plus Port `27510` und das Passwort.
+3. Die Zeile (Adresse und Passwort) privat an deinen Kumpel schicken. Er fügt sie in `Join.bat` ein.
 
 macOS fragt beim ersten Hosten nach **Zugriff auf das lokale Netzwerk**: erlauben.
 
+## Hosten übers Internet
+Zwei Wege, beide im selben Fenster:
+
+**A) Tailscale (empfohlen, klappt fast immer):**
+1. Einmalig: Tailscale auf deinem Mac und seinem PC installieren (tailscale.com/download), beide anmelden. Entweder er meldet sich in deinem Tailnet an, oder du teilst ihm deinen Mac (Tailscale-Admin → Machines → dein Mac → Share).
+2. **Host LAN** (oder **Host online**) starten. Im Statustext steht eine Zeile `Tailscale: 100.x.y.z:27510`.
+3. **Copy Tailscale invite** drücken und die Zeile schicken. Er fügt sie in `Join.bat` ein.
+
+**B) Host online (ohne VPN):**
+1. **Host online** drücken. Der Mac bittet deinen Router per UPnP, den Port zu öffnen, und erzeugt einen **Einladungscode** (steht im Statustext).
+2. **Copy invite** kopiert den Code. Er fügt ihn in `Join.bat` ein.
+3. Klappt nicht bei jedem Anschluss: Bei DS-Lite/CGNAT (häufig bei Vodafone-Kabel und manchen Glasfaser-Anschlüssen) oder ohne UPnP am Router bleibt nur Weg A. Steht im Status „Invite code: none“, ebenfalls Weg A nehmen.
+
 ## Beitreten (falls er hostet)
-**Multiplayer → Join**, Adresse, Port und Passwort eingeben oder seine Einladung ins Adressfeld einfügen. Laut Mac-Fork kann ein Beitritt vom Finder aus bei „Connecting“ hängen; dann lieber du hosten.
+**Multiplayer → Join**, seine Zeile (Adresse und Passwort) ins Adressfeld einfügen oder Adresse, Port und Passwort einzeln eingeben. Laut Mac-Fork kann ein Beitritt vom Finder aus bei „Connecting“ hängen; dann lieber du hosten.
 
 ## Aktualisieren
 Nur zusammen mit deinem Kumpel (er braucht dann ein neues Kit aus diesem Repo):
 ```sh
 cd ~/Projects/oot-coop-crossplay && git pull && sh crossplay/setup-mac.sh
 ```
-
-## Später über das Internet
-Tailscale auf beiden Geräten, dann hostest du wie oben und er nutzt deine `100.x.x.x`-Adresse.
 
 ## Log
 `~/Library/Logs/nxnative/0400486024DEC000.log` – vor dem Teilen Adressen, Namen und Passwörter entfernen.

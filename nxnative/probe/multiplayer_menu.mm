@@ -47,6 +47,28 @@ NSString* lan_addresses(std::uint16_t port) {
   return [addresses componentsJoinedByString:@", "];
 }
 
+// The address of a Tailscale-style VPN (100.64.0.0/10) on this Mac, as "100.x.y.z:port"; "" when none is up.
+// lan_addresses leaves out point-to-point interfaces, and Tailscale's utun interface is one.
+NSString* vpn_address(std::uint16_t port) {
+  ifaddrs* interfaces = nullptr;
+  if (getifaddrs(&interfaces) != 0) return @"";
+  NSString* found = @"";
+  for (const auto* item = interfaces; item; item = item->ifa_next) {
+    if (!item->ifa_addr || item->ifa_addr->sa_family != AF_INET || !(item->ifa_flags & IFF_UP) ||
+        (item->ifa_flags & IFF_LOOPBACK)) continue;
+    const auto* address = reinterpret_cast<const sockaddr_in*>(item->ifa_addr);
+    const std::uint32_t ip = ntohl(address->sin_addr.s_addr);
+    if ((ip & 0xFFC00000u) != 0x64400000u) continue;  // 100.64.0.0/10
+    char text[INET_ADDRSTRLEN]{};
+    if (inet_ntop(AF_INET, &address->sin_addr, text, sizeof(text))) {
+      found = [NSString stringWithFormat:@"%s:%u", text, static_cast<unsigned>(port)];
+      break;
+    }
+  }
+  freeifaddrs(interfaces);
+  return found;
+}
+
 NSButton* button(NSString* title, id target, SEL action) {
   return [NSButton buttonWithTitle:title target:target action:action];
 }
@@ -164,6 +186,8 @@ NSColor* marker_color(std::uint32_t rgba) {
   NSButton* _join;
   NSButton* _leave;
   NSButton* _copy;
+  NSButton* _hostOnline;
+  NSButton* _copyVpn;
   BOOL _working;
   NSString* _inputError;
 }
@@ -428,6 +452,12 @@ NSColor* marker_color(std::uint32_t rgba) {
     auto* close = button(@"Close", self, @selector(closePanel:));
     auto* actions = [NSStackView stackViewWithViews:@[_host, _join, _leave, _copy, close]];
     [stack addArrangedSubview:actions];
+    // Over the internet: an invite code (UPnP and a STUN lookup, for Join.bat and the game's Join) or the
+    // Tailscale address line for friends on the same tailnet.
+    _hostOnline = button(@"Host online", self, @selector(hostOnline:));
+    _copyVpn = button(@"Copy Tailscale invite", self, @selector(copyVpnInvite:));
+    auto* online = [NSStackView stackViewWithViews:@[_hostOnline, _copyVpn]];
+    [stack addArrangedSubview:online];
     _status = [NSTextField wrappingLabelWithString:@""];
     _status.selectable = YES;
     [stack addArrangedSubview:_status];
@@ -474,14 +504,22 @@ NSColor* marker_color(std::uint32_t rgba) {
   _join.enabled = !_working && idle;
   _leave.enabled = !_working && !idle;
   _copy.enabled = !_working && status.state == HOS_COOP_HOSTING && status.password[0];
+  _hostOnline.enabled = !_working && idle;
+  _copyVpn.enabled = !_working && status.state == HOS_COOP_HOSTING && status.password[0] &&
+                     vpn_address(status.port).length;
   if (_working) {
     _status.stringValue = @"Updating session…";
   } else if (_inputError) {
     _status.stringValue = _inputError;
   } else if (status.state == HOS_COOP_HOSTING) {
     auto* address = lan_addresses(status.port);
-    _status.stringValue = [NSString stringWithFormat:@"Hosting LAN · %u player(s)\n%@",
-        static_cast<unsigned>(status.players), address.length ? address : @"No active LAN address found."];
+    NSMutableString* text = [NSMutableString stringWithFormat:@"Hosting · %u player(s)\nLAN: %@",
+        static_cast<unsigned>(status.players), address.length ? address : @"no active LAN address"];
+    auto* vpn = vpn_address(status.port);
+    if (vpn.length) [text appendFormat:@"\nTailscale: %@", vpn];
+    if (status.invite[0]) [text appendFormat:@"\nInvite code: %s", status.invite];
+    else if (status.upnp_open || status.invite_done) [text appendString:@"\nInvite code: none (see the log)"];
+    _status.stringValue = text;
   } else if (status.state == HOS_COOP_CONNECTED && _api.client_status) {
     char detail[256]{};
     _api.client_status(detail, sizeof(detail));
@@ -540,6 +578,24 @@ NSColor* marker_color(std::uint32_t rgba) {
   }];
 }
 
+- (void)hostOnline:(id)sender {
+  (void)sender;
+  NSString* name = _name.stringValue;
+  NSString* password = _password.stringValue;
+  const int port = [self selectedPort];
+  if (!port) return;
+  [self run:^{
+    HosCoopHostOptions options{};
+    options.size = sizeof(options);
+    options.name = name.UTF8String;
+    options.password = password.UTF8String;
+    options.port = static_cast<std::uint16_t>(port);
+    options.upnp = 1;
+    options.invite = 1;
+    self->_api.host(&options);
+  }];
+}
+
 - (void)join:(id)sender {
   (void)sender;
   NSString* name = _name.stringValue;
@@ -583,9 +639,29 @@ NSColor* marker_color(std::uint32_t rgba) {
   status.size = sizeof(status);
   _api.status(&status);
   if (status.state != HOS_COOP_HOSTING || !status.password[0]) return;
-  NSString* first = [lan_addresses(status.port) componentsSeparatedByString:@", "].firstObject;
-  if (!first.length) return;
-  NSString* invite = [NSString stringWithFormat:@"%@ %s", first, status.password];
+  NSString* invite = nil;
+  if (status.invite[0]) {
+    invite = [NSString stringWithUTF8String:status.invite];
+  } else {
+    NSString* first = [lan_addresses(status.port) componentsSeparatedByString:@", "].firstObject;
+    if (!first.length) return;
+    invite = [NSString stringWithFormat:@"%@ %s", first, status.password];
+  }
+  if (!invite.length) return;
+  auto* clipboard = NSPasteboard.generalPasteboard;
+  [clipboard clearContents];
+  [clipboard setString:invite forType:NSPasteboardTypeString];
+}
+
+- (void)copyVpnInvite:(id)sender {
+  (void)sender;
+  HosCoopStatus status{};
+  status.size = sizeof(status);
+  _api.status(&status);
+  if (status.state != HOS_COOP_HOSTING || !status.password[0]) return;
+  NSString* vpn = vpn_address(status.port);
+  if (!vpn.length) return;
+  NSString* invite = [NSString stringWithFormat:@"%@ %s", vpn, status.password];
   auto* clipboard = NSPasteboard.generalPasteboard;
   [clipboard clearContents];
   [clipboard setString:invite forType:NSPasteboardTypeString];

@@ -331,6 +331,19 @@ if ($askServer -or -not $Server) {
             if ($ok) { $Server = $relayAddress; $Port = "$($relayJoin.Port)"; Save-RelayJoin $kit $relayJoin $relayAddress }
             continue
         }
+        # An "address:port password" line, as the Mac (nxnative) build's Copy invite and Copy Tailscale invite make
+        # it, and the game's Same network or VPN line: the address, and the join password after the space.
+        if ($typed -match '^\s*(\S+)\s+(\S+)\s*$') {
+            $lineAddress = ConvertTo-JoinAddress $Matches[1]
+            $linePassword = $Matches[2]
+            if ($lineAddress -and (Test-CoopServer $lineAddress.Server) -and (Test-CoopPassword $linePassword)) {
+                $Server = $lineAddress.Server
+                $Port = if ($lineAddress.Port) { $lineAddress.Port } else { '@PORT@' }
+                $passwordFromLine = $linePassword
+                $ok = $true
+                continue
+            }
+        }
         # Pasted with spaces, a trailing dot or :port: made plain (hosting.ps1).
         $parsed = ConvertTo-JoinAddress $typed
         $ok = $parsed -and (Test-CoopServer $parsed.Server)
@@ -432,6 +445,10 @@ elseif ($Mode -eq 'host') {
         Write-Host 'coop-options.ini: server_password has a space or is longer than 128 characters; the server was not started.'
         exit 1
     }
+}
+elseif ($passwordFromLine) {
+    $Password = $passwordFromLine
+    Write-Host 'Join password: taken from the invite line.'
 }
 elseif ($Mode -eq 'join' -or $ask) {
     Write-Host 'Join password: every session has one; the host sees it in the server window. Enter keeps the one in [ ].'
