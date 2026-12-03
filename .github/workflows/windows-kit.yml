@@ -32,6 +32,7 @@ jobs:
         shell: pwsh
     env:
       SRC: ${{ github.workspace }}\fritchii-src
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -86,6 +87,9 @@ jobs:
           path: fritchii-src/.cache/cpm
           key: coop-cpm-windows-${{ hashFiles('coop/lichii/PIN') }}
 
+      - name: sccache (compiler cache across runs)
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad  # v0.0.9
+
       - name: Configure Fritchii
         working-directory: fritchii-src
         run: |
@@ -94,8 +98,23 @@ jobs:
           cmake -S . -B build/coop -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DYUZU_TESTS=OFF `
             -DYUZU_ROOM=OFF -DYUZU_ROOM_STANDALONE=OFF -DENABLE_UPDATE_CHECKER=OFF -DUSE_DISCORD_PRESENCE=OFF `
             -DYUZU_USE_BUNDLED_QT=OFF -DYUZU_USE_BUNDLED_SDL3=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" `
-            -DLICHII_COOP=ON "-DLICHII_COOP_DIR=$coop" "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$coop/cmake/trim_paths.cmake"
+            -DLICHII_COOP=ON "-DLICHII_COOP_DIR=$coop" "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$coop/cmake/trim_paths.cmake" `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           if ($LASTEXITCODE) { exit 1 }
+
+      # The co-op hook first (minutes, not hours): every failing file in one run, before the long emulator build.
+      - name: Compile the co-op hook
+        shell: bash
+        env:
+          _CL_: -wd4456 -wd4457 -wd4458 -wd4459
+        run: |
+          set -euo pipefail
+          src="$(cygpath -m "$SRC")"
+          mapfile -t objects < <(ninja -C "$src/build/coop" -t targets all |
+            sed -n 's#^\([^:]*[/\\]lichii[/\\]hook[/\\][^:]*\.obj\):.*#\1#p' | sort -u)
+          [ "${#objects[@]}" -gt 0 ] || { echo "::error::no co-op hook objects"; exit 1; }
+          echo "compiling ${#objects[@]} hook files"
+          ninja -C "$src/build/coop" -k 0 "${objects[@]}"
 
       - name: Build Fritchii
         working-directory: fritchii-src
