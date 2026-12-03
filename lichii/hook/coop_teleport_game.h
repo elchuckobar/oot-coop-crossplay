@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// /teleport <player>, the hook's side (coop_teleport.h has the rules).
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "coop/host/player_reader.hpp"
+#include "coop_teleport.h"
+
+namespace Core {
+class System;
+}
+namespace coop::host {
+class Session;
+}
+namespace coop::net {
+class Client;
+struct Event;
+}
+
+namespace CoopTeleport {
+
+// Any thread (the chat box): true when `text` is a command, which is then
+// done here and not sent as chat. Takes the session's network lock.
+bool OnChat(std::string_view text, coop::host::Session& session);
+
+// Network thread, from the session's on_event (the network lock is held):
+// answers the others' requests, and takes the answers to ours.
+void OnEvent(const coop::net::Event& event, coop::net::Client& client);
+
+// Present thread, once per frame. `main_base` 0 when the game is not up;
+// `session` null when not connected.
+void Frame(Core::System& system, std::uint64_t main_base, const std::optional<coop::host::PlayerReading>& reading,
+           coop::host::Session* session);
+
+// Down but not out (coop_dbno_game.cpp): a spectating player comes back
+// beside player `number` (`name` for the chat), as /teleport takes them
+// there. Any thread. False when teleport is off in this game.
+bool Beside(std::uint8_t number, std::string name);
+// The respawn's fallback: our scene again at its entrance nearest our Link
+// (the game's own scene change to a start point: its own respawn place).
+bool ToEntrance();
+// How the last Beside / ToEntrance went, once known: true moved (or the
+// scene change asked), false not (refused, no answer, not moved, no start
+// point). Nothing while not known. Taken once.
+std::optional<bool> TakeRespawnMove();
+
+// cutscene-bleed (#197): a trip of ours is past its answer (travelling to its scene, settling there, or asking
+// again): no other player's event may be asked of our game now (coop_hook.cpp drops them). Any thread.
+bool Underway();
+
+// The chat notices since the last call (for the chat box).
+std::vector<std::string> TakeLines();
+
+} // namespace CoopTeleport

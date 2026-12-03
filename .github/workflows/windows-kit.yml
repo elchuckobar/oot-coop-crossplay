@@ -1,0 +1,143 @@
+# Builds the Windows co-op kit for crossplay with the Mac (nxnative) build of this repo:
+# Fritchii (lichii/PIN) with lichii/patches and the co-op hook, the co-op server, and the kit
+# around them (tools/release/make_kit.ps1: Host.bat, Join.bat, make-puppet-pack.cmd, ...).
+# No game files, keys or firmware are in it. The kit is uploaded as a workflow artifact.
+name: Windows kit (Fritchii co-op)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Kit name suffix (letters, digits, . _ -)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-kit.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-kit
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SRC: ${{ github.workspace }}\fritchii-src
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          path: coop
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
+
+      - name: Set up Python (for the kit's puppet pack tool)
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: zstandard
+        run: python -m pip install zstandard
+
+      - name: Build the co-op server
+        run: |
+          cmake -S coop -B coop-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOOP_BUILD_TESTS=OFF -DCOOP_BUILD_PROGRAMS=ON -DCOOP_BUILD_HOOKSHOT=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build coop-build --target coop_server
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Fetch Fritchii and apply the co-op patches
+        run: |
+          Get-Content coop/lichii/PIN
+          powershell -NoProfile -ExecutionPolicy Bypass -File coop/lichii/fetch.ps1 -Dest $env:SRC
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4.5.0
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtcharts
+          cache: true
+
+      - name: Install Vulkan SDK
+        working-directory: fritchii-src
+        run: ./tools/windows/install-vulkan-sdk.ps1
+
+      - name: Check glslangValidator
+        run: glslangValidator --version
+
+      - name: Restore CPM downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: fritchii-src/.cache/cpm
+          key: coop-cpm-windows-${{ hashFiles('coop/lichii/PIN') }}
+
+      - name: Configure Fritchii
+        working-directory: fritchii-src
+        run: |
+          $coop = "$env:GITHUB_WORKSPACE/coop" -replace '\\', '/'
+          $env:_CL_ = "/wd4456 /wd4457 /wd4458 /wd4459"
+          cmake -S . -B build/coop -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DYUZU_TESTS=OFF `
+            -DYUZU_ROOM=OFF -DYUZU_ROOM_STANDALONE=OFF -DENABLE_UPDATE_CHECKER=OFF -DUSE_DISCORD_PRESENCE=OFF `
+            -DYUZU_USE_BUNDLED_QT=OFF -DYUZU_USE_BUNDLED_SDL3=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" `
+            -DLICHII_COOP=ON "-DLICHII_COOP_DIR=$coop" "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$coop/cmake/trim_paths.cmake"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Build Fritchii
+        working-directory: fritchii-src
+        run: |
+          $env:_CL_ = "/wd4456 /wd4457 /wd4458 /wd4459"
+          cmake --build build/coop --target yuzu
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Deploy Qt next to lichii.exe
+        working-directory: fritchii-src/build/coop/bin
+        run: |
+          windeployqt --release --no-translations lichii.exe
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Shader recipes from Fritchii's release (Preparing shaders step)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = (Get-Content coop/lichii/PIN | Where-Object { $_ -like 'tag=*' }) -replace '^tag=', ''
+          New-Item -ItemType Directory -Force recipes-dl | Out-Null
+          gh release download $tag --repo Frizti/Fritchii --pattern '*Windows-x64.zip' --dir recipes-dl
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem recipes-dl
+
+      - name: Make the kit
+        run: |
+          $py = (Get-Command python).Source
+          $rel = "${{ github.event.inputs.release }}"
+          if (-not $rel) { $rel = "crossplay-" + "${{ github.sha }}".Substring(0, 8) }
+          $kitArgs = @('-EmulatorBin', "$env:SRC\build\coop\bin", '-BuildDir', "$env:GITHUB_WORKSPACE\coop-build",
+                    '-OutRoot', "$env:GITHUB_WORKSPACE\kit-out", '-Python', $py, '-Release', $rel, '-NoZip')
+          $zip = Get-ChildItem recipes-dl -Filter *.zip -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($zip) { $kitArgs += @('-Recipes', $zip.FullName) }
+          powershell -NoProfile -ExecutionPolicy Bypass -File coop/tools/release/make_kit.ps1 @kitArgs
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem kit-out
+
+      - name: Upload the kit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: oot-coop-windows-kit
+          path: kit-out
+          retention-days: 30
+          if-no-files-found: error

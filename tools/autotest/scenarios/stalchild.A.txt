@@ -1,0 +1,135 @@
+# stalchild: a Stalchild fight in Hyrule Field at night, and the drops of the ones killed
+# (F2 enemy copies, F4 enemy drops). Both games load into Hyrule Field in front of Kakariko
+# (HyruleField_FrontOfKakarikoVillage, about x 200, z 19) with the test warp. The save is at
+# 10:01, so no Stalchild rose in chunk 1's field run; the host's clock is set to 20:00 90 s
+# after joining (A lands about 75 s after joining). In grass-sync-2 (2026-11-09, a later
+# autosave at night) two rose at about 173 29 and 171 28 when A walked to 186 22, attacked,
+# and sank again 25 s later when no one fought them. A walks there and fights at once:
+# ZL targets the nearest, Y swings (a Stalchild has life 2).
+# misc-fails-0115: on Hookshot the warp's start is not used (Longshot's teleport takes a destination only): in
+# bigrun-0115 both landed at the field's own start (197.5 163.2 309.9, by the Lost Woods bridge) and the goto to
+# 186 22 walked them into the Kokiri woods (A ended at -97 113 -37): no Stalchild could rise (PLAYED, none in view).
+# Now both are placed on the open ground in front of the Market where peahat plays (ground 145.7 at x -88..-110,
+# z 58..76; placed 5 m up, as peahat), A at -88 58.6, B at -95 76 facing A. Stalchildren rise at night near Link
+# anywhere in the field's grass; ZL targets the nearest, so the fight no longer walks to fixed spots.
+#! noload
+#! switches LICHII_COOP_TIME_TEST_SET=72000@90,LICHII_COOP_DEBUG_TIME=1
+#! start coop: test warp done
+#! timeout 300
+# Logs: A "objects: + Enemy_Stalchild ... (copy N of N)", "anim Enemy_Stalchild ... 'Appear'
+# (ours)", "life Enemy_Stalchild ... 2 -> 1", "- Enemy_Stalchild"; B the copies placed and
+# moving ("objects:" 5 s lines, anim plays), the same life changes, "- Enemy_Stalchild" when A
+# kills it; drops: "coop: drops:" in both for each kill, A "picked up here" and B "taken,
+# actor deleted" when A walks over one.
+mark start
+warp HyruleField_Child HyruleField_FrontOfKakarikoVillage
+wait 1200               # the title screen
+mark title
+press A
+wait 180
+press A
+wait 180
+press A
+wait 300
+press A                 # loads the save, then the warp
+wait 2400               # the save loads, then the warp lands (about 30 s)
+mark field
+wait 1200               # the host sets 20:00 about 15 s after landing
+place -88.0 151.0 58.6   # the open field in front of the Market (peahat's spot); falls 5 m to 145.7
+wait 60
+mark night
+wait 300
+mark rise
+wait 120                # they rise (PreAppear, Appear)
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight1
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight2
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight3
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight4
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight5
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight6
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight7
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight8
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight9
+hold ZL 20
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 16
+hold ZL+Y 8
+hold ZL 30
+mark fight10
+press B 10
+wait 180
+mark drops              # what the dead ones left
+goto -90.0 60.5 0.5 300  # around where it fought: picks up what lies there
+goto -86.0 60.5 0.5 300
+goto -86.0 56.5 0.5 300
+goto -90.0 56.5 0.5 300
+wait 180
+mark picked
+goto -108.0 58.6 1.5 900  # away (peahat's walk), so the rest sink and drops blink out
+wait 600
+mark end

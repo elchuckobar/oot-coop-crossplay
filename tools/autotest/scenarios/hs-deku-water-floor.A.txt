@@ -1,0 +1,108 @@
+# fable-g3-objects: the floor is no world object any more (its own GroundControlActor_WaveLoop moves it in
+# every game; the room's ResidentMoveTo lowers the WATER, by the shared flag ..._RoomG_WaterLevel_timing).
+# So NO "world: ... Obj_Deku_MoveFloor_A_01" line may appear in either log, and the lines below that expect
+# one are out of date. Pass now: both logs "bool ... RoomG_WaterLevel 0 -> 1"; the water low in both shots;
+# B (the rider) stays on the floor with no jump; "coop: platforms: ... GroundControlActor_WaveLoop ...: clock"
+# in A and "following" in B puts the two floors at the same x (if no such line: the phase is not found,
+# the floors wave out of step but nothing fights).
+# hs-deku-water-floor (Hookshot and emulator, issue #196): deku-water-floor with the basement's water level and moving floors (event InsideTheDekuTree_Gimmick_RoomG_WaterLevelDrop) not yet played.
+# bigrun (2026-11-12): INCONCLUSIVE, both games in the Deku Tree but no "our game started the event" line:
+# the kit saves are past the Deku Tree. The Hookshot pairs' baselines have these set too (save_flags.py get
+# on hookshot-A, 2026-11-12: all 1): HavePlayedEvent.InsideTheDekuTree_Gimmick_RoomG_WaterLevelDrop (0xfcbd74e3), InsideTheDekuTree_RoomG_WaterLevel (0x8d2b85ef), InsideTheDekuTree_RoomG_WaterLevel_timing (0x392a228a).
+# BEFORE the run (games closed; a Hookshot pair needs save_flags.py from save-flags-hookshot), for both
+# games of the pair (emulator kits: <kit>\autotest-save\*\*\slot_0*\progress.sav), and put them back
+# from <pair>\autotest-save-backup afterwards:
+#   ..\oot-remake-recomp\.venv\Scripts\python.exe tools\autotest\save_flags.py set <pair>\autotest-save\slot_0*\progress.sav bool:0xfcbd74e3=0 bool:0x8d2b85ef=0 bool:0x392a228a=0
+# Run: tools\autotest\run.ps1 -Runtime hookshot -Scenario hs-deku-water-floor (emulator: -Scenario deku-water-floor)
+# Pass: A and B "bool ... InsideTheDekuTree_RoomG_WaterLevel 0 -> 1"; A "world: bc566175e558d7f5 Obj_Deku_MoveFloor_A_01
+#   moved here: sending", B "moved by another player"; shots moving/moved/late: the floor at the same place in
+#   both games.
+# deku-water-floor's own notes follow.
+# deku-water-floor (deku-dungeon-2, #196: the water-level switch syncs, the moving platform does not).
+# Basement (InsideTheDekuTree room G): dive switch Obj_DiveSwitch_A_01 5fc823393e3eed90 at -25.6 74.2
+# 40.6, moving floors Obj_Deku_MoveFloor_A_01 bc566175e558d7f5 at -30.2 75.4 37.0 and _A_02
+# 4d4f51fac8cc023e at -27.9 74.0 36.3 (GroundControlActor_ResidentMoveTo moves their actor place),
+# water gate Obj_InsideTheDekuTree_WaterGate_A_01 at -24.8 75.6 43.0.
+# B is put ON Obj_Deku_MoveFloor_A_01 first (a rider: the case most likely to fall or jitter, since B's
+# floor is held at A's place by writes while B's own ResidentMoveTo/WaveLoop runs). Then A is put on the
+# dive switch (a guess: if A's log shows no "InsideTheDekuTree_RoomG_WaterLevel" flag line, press it by
+# hand). Every "coop: test mark" line has "(Link at x height z)".
+# Expect:
+#  - A "bool ... InsideTheDekuTree_RoomG_WaterLevel 0 -> 1" (DEBUG_FLAGS), B the same.
+#  - A "world: bc566175e558d7f5 Obj_Deku_MoveFloor_A_01 moved here: sending" (or _A_02), then
+#    "... at rest: place sent"; B "... moved by another player", "put where another player left it".
+#  - Shots "moving"/"moved"/"late": the floor at the same place in both games, and it stays there in B
+#    (held while A's place is away from where it starts). A floor that only bobs sends nothing.
+#  - The rider: B's mark lines "on-floor", "ride1".."ride4", "moved", "late": B's Link height stays the
+#    floor's top (about 75.4 + its rise in A, never dropping to the water or the floor below) and its x/z
+#    follow the floor; shots show B standing on it. B's log: one "moved by another player" per move of A's,
+#    not a run of them (jitter). FAIL (B falls or shakes): keep both logs; the fix is then sharing only the
+#    switch and letting each game move its own floor.
+# deku-test runs (2026-11-14): STILL BLOCKED: no try pressed the dive switch (Obj_DiveSwitch_A_01, top at -25.63 74.25
+# 40.62; its AI is a step switch: CheckPlayerOn). Dives ('hold A', key E) stop 0.14-0.4 m over its top (y 74.39-74.64);
+# swimming along the bottom drifted 2 m off; a drop from 4 m over it with A held reached 74.60. Next: how the game
+# expects a child to press it (the remake's own walkthrough, or the switch's ActorParam sensor size).
+# deku-test run 3 (2026-11-14, groups-20261114-081307): on the PRE-DEKU save ('1. Deku Tree', as hs-deku-torch) the
+# 4th try (the drop from 79.5) PRESSED the switch: A bools 0xfcbd74e3, 0x8d2b85ef (WaterLevel) 0 -> 1; A stands on the
+# switch in the lowered water (A-moved). B got 0x8d2b85ef and 0xfcbd74e3 by flag sync and its water went down too
+# (B's Link 75.58 -> 74.58, shots B-ride2 / B-moved). The older saves were past the room: the switch's own state
+# kept it from being pressed. No 'started the event' line for the water event in either game (flags only).
+# deku-test (2026-11-14, Longshot rc.3): clearing HavePlayedEvent alone does not start anything. The rooms'
+# logic (romfs Logic/InsideTheDekuTree_Level_Room_*.logic.module.ainb) reads room flags when the room loads:
+#   compass room D: the event's asker (EventRequestActor_641b) is deleted while RoomD_StepSwitch_On_01 (0x6fb4f455)
+#     is 1 (then the plate lifts the platforms with no event); slingshot room C: RoomC_Cleared (0x77279a83) boots the
+#     eye switch up and deletes its asker; torch room E: RoomE_KillSpiderWave (0x46e8fcf9) burns the web at load and
+#     the burned web is a Bool64bitKey (its placement Hash 0x0181f8a8ef2fd1d3, its parts 0x45c7d8b5c0c68917);
+#     water room G: WaterLevel (0x8d2b85ef) 1 deletes the dive switch's asker; Gohma's prefab (room L) deletes Gohma
+#     while the quest Get_StoneOfForest (enum 0x7d776b61) is DefeatBoss or later (the saves: Complete).
+# BEFORE the run (games closed), both games of the pair, every slot (one prep for all hs-deku-*, hs-ladder and
+# hs-boss-cutscenes-gohma; keep a copy of <pair>\autotest-save first and put it back afterwards):
+#   save_flags.py set <pair>\autotest-save\slot_0*\progress.sav bool:0x50cbaf1b=0 bool:0x429126ef=0 bool:0xb3a4fe84=0
+#     bool:0xfcbd74e3=0 bool:0x8d2b85ef=0 bool:0x392a228a=0 bool:0x6fb4f455=0 bool:0x77279a83=0 bool:0x46e8fcf9=0
+#     enum:0x7d776b61=0xb5df43cb      (GoToBossRoom)
+#   save_flags.py drop-keys <pair>\autotest-save\slot_0*\progress.sav 0x0181f8a8ef2fd1d3 0x45c7d8b5c0c68917
+#! noload
+#! start coop: test warp done
+#! switches LICHII_COOP_DEBUG_FLAGS=1,LICHII_COOP_DEBUG_OBJECTS=1,LICHII_COOP_GIMMICK_PROBE=1
+#! timeout 420
+mark start
+warp InsideTheDekuTree Entrance
+wait 1200
+mark title
+press A
+wait 180
+press A
+wait 180
+press A
+wait 300
+press A
+wait 2400
+mark after
+wait 720                 # B gets on the floor first
+place -26.6 75.8 40.6    # deku-test: 1 m west of the dive switch (top at -25.63 74.25 40.62)
+wait 120
+hold A 50 dive           # dive ("Dive (Hold)" = pad A, key E): the dives float 0.14-0.4 m over the switch's top
+toward -25.6 40.6 40 A
+hold A 60 dive2
+place -25.6 79.5 40.6    # 5th run: dropped 4 m over the switch into the water, holding A, so the fall carries Link down
+hold A 120 dive3
+wait 60
+place -25.6 79.5 40.6
+wait 40                  # this time no A while falling, A once in the water
+hold A 120 dive4
+wait 120
+mark placed
+wait 150
+mark ride1
+wait 150
+mark ride2
+wait 300
+mark moving
+wait 300
+mark ride3
+wait 600
+mark moved
+wait 600
+mark ride4
+wait 1200
+mark late

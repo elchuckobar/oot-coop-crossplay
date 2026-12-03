@@ -1,0 +1,11 @@
+name: Feature request
+description: An idea for Squadala!
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should Squadala! do, and why would it make playing together better?
+    validations:
+      required: true

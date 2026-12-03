@@ -1,0 +1,82 @@
+# hs-deku-torch (Hookshot and emulator, issue #176 #177): deku-torch with the room E torch and web (event InsideTheDekuTree_Gimmick_CandleAndSpiderWeb) not yet played.
+# bigrun (2026-11-12): INCONCLUSIVE, both games in the Deku Tree but no "our game started the event" line:
+# the kit saves are past the Deku Tree. The Hookshot pairs' baselines have these set too (save_flags.py get
+# on hookshot-A, 2026-11-12: all 1): HavePlayedEvent.InsideTheDekuTree_Gimmick_CandleAndSpiderWeb (0x429126ef).
+# BEFORE the run (games closed; a Hookshot pair needs save_flags.py from save-flags-hookshot), for both
+# games of the pair (emulator kits: <kit>\autotest-save\*\*\slot_0*\progress.sav), and put them back
+# from <pair>\autotest-save-backup afterwards:
+#   ..\oot-remake-recomp\.venv\Scripts\python.exe tools\autotest\save_flags.py set <pair>\autotest-save\slot_0*\progress.sav bool:0x429126ef=0
+# Run: tools\autotest\run.ps1 -Runtime hookshot -Scenario hs-deku-torch (emulator: -Scenario deku-torch)
+# Pass: B "our game started the event InsideTheDekuTree_Gimmick_CandleAndSpiderWeb: sent to the others"; A "player 2
+#   started the event ...CandleAndSpiderWeb in this scene", "starting the event ... here"; shot lit: the torch
+#   lit in both; shot web: the web burning or gone in both.
+# deku-torch's own notes follow.
+# deku-torch (deku-dungeon-2, #176 #177; Alex 2026-11-12: "The torch that burns cobwebs not synced").
+# InsideTheDekuTree room E: plate Obj_StepSwitch_A_05 ee4b6c88b0990d60 at -10.2 79.4 -9.0, switch torch
+# Obj_SwitchCandleStick_A_02 0c29e0a5d05f4426 at -12.9 79.4 -10.5, web Obj_InsideTheDekuTree_SpiderWeb_A_02
+# 0181f8a8ef2fd1d3 at -11.4 79.4 -11.0, the event's asker (…_Gimmick_CandleAndSpiderWeb) at -10.0 82.5 -9.5.
+# B steps on the plate; A stands 4 m off, facing torch and web, and only watches.
+# Expect:
+#  - B "our game started the event InsideTheDekuTree_Gimmick_CandleAndSpiderWeb: sent to the others".
+#  - A "player 2 started the event ...CandleAndSpiderWeb in this scene", "starting the event ... here".
+#  - Shot "lit": the torch lit in A as in B (PASS -> the torch part of #176/#177). Shot "web": the web
+#    burning/gone in both, not vanished in A before B's fire reached it.
+#  - If A's torch stays dark although A's event played: keep both logs' "gimmick probe: 0c29e0a5d05f4426
+#    Obj_SwitchCandleStick_A_02" lines (the torch's lit words, for a torch-state share).
+# deku-test run (2026-11-14): still NO event: the torch is lit at load. The plate's BootUp comes from an autogen
+# bool (OperateGameDataAllocAutogenGameData __GUIDHash 72078894 in Room_E_Prefab_e259) whose save hash is not
+# known yet (not the plate's Hash, not in the 64-bit key set). Needs that hash, or a save from before the room.
+# 2nd look: GameDataList's Bool list is sorted by name; the unnamed bools in the Deku range are 0x76b5643f,
+# 0x031c8de5 0x478d1207 0x96aa0977 0xa2fee6f0 (all 0 in the saves) and 0x9de68609 0xb469eee8 (1; cleared in a run:
+# the torch still lit, no event, groups-20261114-053242). Every progress.sav on this PC (680) is past the Deku Tree.
+# deku-test run 3 (2026-11-14, groups-20261114-081307, protocol-12 module ace835b8): on a PRE-DEKU save (quest step
+# GoInside, all room flags 0, no web keys; copy the owner's checkpoint save '1. Deku Tree' into the pair's autotest-save,
+# no save_flags prep needed) the setup WORKS: B's landing set bool 0x0f8f3fa3 0 -> 1 (the plate's autogen bool: it
+# also flips between that save and the next checkpoint) and started the event; A 'started by our room's asker at
+# -10.0 82.5 -9.5' (result 1), RoomE_KillSpiderWave and HavePlayedEvent came to A. SYNC HALF: A's web burns (shot
+# A-web: gone) but A's torch stays unlit (A-lit, A-late) while B's burns: 0x0f8f3fa3 never reaches A.
+# deku-test (2026-11-14, Longshot rc.3): clearing HavePlayedEvent alone does not start anything. The rooms'
+# logic (romfs Logic/InsideTheDekuTree_Level_Room_*.logic.module.ainb) reads room flags when the room loads:
+#   compass room D: the event's asker (EventRequestActor_641b) is deleted while RoomD_StepSwitch_On_01 (0x6fb4f455)
+#     is 1 (then the plate lifts the platforms with no event); slingshot room C: RoomC_Cleared (0x77279a83) boots the
+#     eye switch up and deletes its asker; torch room E: RoomE_KillSpiderWave (0x46e8fcf9) burns the web at load and
+#     the burned web is a Bool64bitKey (its placement Hash 0x0181f8a8ef2fd1d3, its parts 0x45c7d8b5c0c68917);
+#     water room G: WaterLevel (0x8d2b85ef) 1 deletes the dive switch's asker; Gohma's prefab (room L) deletes Gohma
+#     while the quest Get_StoneOfForest (enum 0x7d776b61) is DefeatBoss or later (the saves: Complete).
+# BEFORE the run (games closed), both games of the pair, every slot (one prep for all hs-deku-*, hs-ladder and
+# hs-boss-cutscenes-gohma; keep a copy of <pair>\autotest-save first and put it back afterwards):
+#   save_flags.py set <pair>\autotest-save\slot_0*\progress.sav bool:0x50cbaf1b=0 bool:0x429126ef=0 bool:0xb3a4fe84=0
+#     bool:0xfcbd74e3=0 bool:0x8d2b85ef=0 bool:0x392a228a=0 bool:0x6fb4f455=0 bool:0x77279a83=0 bool:0x46e8fcf9=0
+#     enum:0x7d776b61=0xb5df43cb      (GoToBossRoom)
+#   save_flags.py drop-keys <pair>\autotest-save\slot_0*\progress.sav 0x0181f8a8ef2fd1d3 0x45c7d8b5c0c68917
+#! noload
+#! start coop: test warp done
+#! switches LICHII_COOP_DEBUG_FLAGS=1,LICHII_COOP_DEBUG_OBJECTS=1,LICHII_COOP_GIMMICK_PROBE=1
+#! timeout 420
+mark start
+warp InsideTheDekuTree Entrance
+wait 1200
+mark title
+press A
+wait 180
+press A
+wait 180
+press A
+wait 300
+press A
+wait 2400
+mark after
+wait 240
+place -14.5 79.6 -6.5
+wait 240
+mark placed
+toward -12.9 -10.5 6
+press ZL 10
+wait 600
+mark ready
+wait 360
+mark lit
+wait 600
+mark web
+wait 900
+mark late

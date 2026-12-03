@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "coop_puppet_config.h"
+
+#include <utility>
+
+namespace CoopPuppetConfig {
+namespace {
+
+bool On(const std::string& v) {
+    return !v.empty() && v != "0";
+}
+
+}  // namespace
+
+CoopPuppet::PlannerSettings Settings(const EnvFn& env, const std::function<bool()>& pack_green,
+                                     std::vector<std::string>* log, const PackTunicsFn& pack_tunics,
+                                     const PackLookFn& pack_look) {
+    CoopPuppet::PlannerSettings settings;
+    // The test puppet has its own switch: the logs alone must not put a
+    // second Link in the game (Alex's run of 2026-11-09 with the logs on).
+    settings.debug = On(env("LICHII_COOP_TEST_PUPPET"));
+    settings.debug_anim = On(env("LICHII_COOP_DEBUG_ANIM"));
+    if (auto actor = env("LICHII_COOP_PUPPET_ACTOR"); !actor.empty()) {
+        settings.actor = std::move(actor);
+    }
+    settings.native_player = On(env("LICHII_COOP_NATIVE_PLAYER"));
+    bool pack_plain = false;
+    if (const auto tunics = env("LICHII_COOP_TUNICS"); tunics == "0" || tunics == "off") {
+        settings.tunics = false;
+    } else if (pack_tunics) {
+        // A pack without the tunic puppets: the game refuses CoopPuppet_<Age>_<Colour>
+        // (not in its ActorInfo), so every puppet is the plain one it has.
+        if (const auto has = pack_tunics(); has && !*has) {
+            settings.tunics = false;
+            pack_plain = true;
+            if (log != nullptr) {
+                log->push_back("coop: the puppet pack has no tunic colours (made before them): every puppet is "
+                               "the plain one; run make-puppet-pack again for the colours");
+            }
+        }
+    }
+    // Green players get CoopPuppet_<Age>_Green whenever the pack has both
+    // (player report 47, 0.11.0: "whatever I picked we all were"). The plain
+    // puppet's model is the game's Model/Player_<Age>.Player_<Age>.bfres, and
+    // since colour-agree the kit (kit-paths.ps1 Set-KitSelfTunic,
+    // puppet_pack/self_tunic.py) puts your own Link's model copy there at
+    // every start, green or none included, naming your own S textures: the
+    // plain puppet wore your own tunic, repainted live in the colour you
+    // pick. Only with a pack that has the green puppets (an older pack must
+    // not leave green players without a puppet; a pack with no tunic puppets
+    // has none).
+    settings.green_puppet = !pack_plain && pack_green();
+    if (log != nullptr && !pack_plain) {
+        const auto self = env("LICHII_COOP_SELF_TUNIC");
+        log->push_back("coop: your Link wears " + (self.empty() ? std::string("green") : self) +
+                       " at the start; green players " +
+                       (settings.green_puppet ? "get CoopPuppet_<Age>_Green"
+                                              : "get the plain puppet (the pack has no green puppet; make it again)"));
+    }
+    if (const auto items = env("LICHII_COOP_LOOK_ITEMS"); pack_look && items != "0" && items != "off") {
+        auto look = pack_look();
+        settings.look_items = std::move(look.actors);
+        settings.look_copies = settings.look_items.empty() ? 0 : look.copies;
+        if (log != nullptr && settings.look_copies > 0) {
+            log->push_back("coop: the puppet pack has " + std::to_string(settings.look_items.size()) +
+                           " coloured items in " + std::to_string(settings.look_copies) +
+                           " copies (gear colours on the puppets)");
+        }
+    }
+    if (log != nullptr) {
+        log->push_back(std::string("coop: puppets on, actor ") +
+                       (settings.actor.empty() ? "by age" : settings.actor) +
+                       (settings.tunics  ? ""
+                        : pack_plain     ? ", tunics off (the pack has none)"
+                                         : ", tunics off (LICHII_COOP_TUNICS=0)") +
+                       (settings.native_player && settings.actor.empty()
+                            ? ", NATIVE PLAYER TEST (LICHII_COOP_NATIVE_PLAYER): the game's own "
+                              "Player_<Age>, left alone"
+                            : "") +
+                       (settings.debug ? ", test puppet beside you" : ""));
+    }
+    return settings;
+}
+
+}  // namespace CoopPuppetConfig
+
+#ifdef LICHII_COOP
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+
+#include "common/fs/path_util.h"
+#include "common/logging.h"
+#include "coop_pvp_native.h"
+#include "coop_pvp_native_game.h"
+
+namespace CoopPuppetConfig {
+namespace {
+
+std::string Env(const char* name) {
+#ifdef _MSC_VER
+    char* value = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&value, &size, name) != 0 || value == nullptr) {
+        return {};
+    }
+    std::string out(value);
+    std::free(value);
+    return out;
+#else
+    const char* value = std::getenv(name);
+    return value != nullptr ? std::string(value) : std::string();
+#endif
+}
+
+// Every mod folder's coop_puppet.json under LoadDir/<title id>, as
+// coop_spawn's PackStandIns looks. LoadDir is the emulator's load/ or
+// Hookshot's mods\contents (hookshot/compat/common/fs/path_util.h).
+std::vector<std::string> PackManifests() {
+    std::vector<std::string> out;
+    std::error_code ec;
+    const auto title = Common::FS::GetEdenPath(Common::FS::EdenPath::LoadDir) / "0400486024DEC000";
+    for (const auto& mod : std::filesystem::directory_iterator(title, ec)) {
+        std::ifstream in(mod.path() / "coop_puppet.json", std::ios::binary);
+        if (!in) {
+            continue;
+        }
+        out.emplace_back((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    return out;
+}
+
+bool PackGreenPuppets() {
+    for (const auto& text : PackManifests()) {
+        if (CoopPuppet::PackHasGreenPuppets(text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Any manifest with tunic puppets; std::nullopt with no manifest at all.
+std::optional<bool> PackTunicPuppets() {
+    const auto manifests = PackManifests();
+    if (manifests.empty()) {
+        return std::nullopt;
+    }
+    for (const auto& text : manifests) {
+        if (CoopPuppet::PackHasTunicPuppets(text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The first manifest with quiet scenes.
+std::vector<std::string> PackQuiet() {
+    for (const auto& text : PackManifests()) {
+        if (auto scenes = CoopPuppet::PackQuietScenes(text); !scenes.empty()) {
+            return scenes;
+        }
+    }
+    return {};
+}
+
+// The character puppets of every manifest (the Character Select mod's characters, tools/puppet_pack).
+std::vector<std::string> PackCharacters() {
+    std::vector<std::string> out;
+    for (const auto& text : PackManifests()) {
+        for (auto& name : CoopPuppet::PackCharacterActors(text)) {
+            out.push_back(std::move(name));
+        }
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+// The mod's stored character numbers -> the pack's model files, from every manifest (PackCharacterNumbers).
+std::map<std::uint16_t, std::uint16_t> PackCharacterFiles() {
+    std::map<std::uint16_t, std::uint16_t> out;
+    for (const auto& text : PackManifests()) {
+        out.merge(CoopPuppet::PackCharacterNumbers(text));
+    }
+    return out;
+}
+
+// A manifest of a pack built with perception.
+bool PackPerceived() {
+    for (const auto& text : PackManifests()) {
+        if (CoopPuppet::PackPerception(text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The first manifest with blade copies.
+CoopPuppet::LookItems PackBlades() {
+    for (const auto& text : PackManifests()) {
+        if (auto items = CoopPuppet::PackLookItems(text, "blade_items"); items.copies > 0) {
+            return items;
+        }
+    }
+    return {};
+}
+
+// The first manifest with item copies.
+CoopPuppet::LookItems PackLook() {
+    for (const auto& text : PackManifests()) {
+        if (auto items = CoopPuppet::PackLookItems(text); items.copies > 0) {
+            return items;
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
+bool HasPack() { return !PackManifests().empty(); }
+
+// A manifest of a pack built with --puppet-pvp (native puppets phase 4).
+bool PackPvp() {
+    for (const auto& text : PackManifests()) {
+        if (CoopPvpNative::PackHasPvp(text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Configure(bool perceived_safe) {
+    CoopPvpNativeGame::SetPackPvp(PackPvp());
+    std::vector<std::string> lines;
+    auto settings = Settings(Env, PackGreenPuppets, &lines, PackTunicPuppets, PackLook);
+    settings.null_reads_zero = perceived_safe;
+    if (const auto v = Env("LICHII_COOP_BLADE_COPIES"); v != "0" && v != "off") {
+        auto blades = PackBlades();
+        settings.blade_items = std::move(blades.actors);
+        settings.blade_copies = settings.blade_items.empty() ? 0 : blades.copies;
+        lines.push_back(settings.blade_copies > 0
+                            ? "coop: the puppet pack has blade copies of " + std::to_string(settings.blade_items.size()) +
+                                  " swords for " + std::to_string(settings.blade_copies) +
+                                  " player numbers: every puppet's blade is its own"
+                            : std::string("coop: the puppet pack has no blade copies (make it again): a puppet without "
+                                          "gear colours shows its sword's blade only while yours is out"));
+    }
+    if (!perceived_safe) {
+        lines.push_back("coop: null-pointer reads cannot give 0 here: other players' Hookshot and Longshot stay off "
+                        "their puppets (issue 232)");
+    }
+    // Character Select: a player's picked character on their puppet. LICHII_COOP_CHARACTERS=0: off.
+    if (const auto v = Env("LICHII_COOP_CHARACTERS"); v != "0" && v != "off") {
+        settings.character_actors = PackCharacters();
+        settings.character_files = PackCharacterFiles();
+        for (const auto& text : PackManifests()) {
+            if (const auto colours = CoopPuppet::PackCharacterColours(text)) {
+                settings.character_apply = colours->first;
+                settings.character_apply_head = colours->second;
+            }
+        }
+        if (!settings.character_actors.empty()) {
+            lines.push_back("coop: the puppet pack has " + std::to_string(settings.character_actors.size()) +
+                            " puppets for the Character Select mod's characters: a player who picked one is shown "
+                            "as that character");
+        }
+    }
+    if (settings.actor.empty() && !settings.native_player) {
+        settings.quiet_scenes = PackQuiet();
+        if (!settings.quiet_scenes.empty()) {
+            std::string names;
+            for (const auto& s : settings.quiet_scenes) {
+                names += (names.empty() ? "" : ", ") + s;
+            }
+            lines.push_back("coop: puppets are seen by enemies; quiet puppets (no guard sees them) in " + names);
+        }
+        settings.perceived = PackPerceived();  // row 177: a hit's attacker may be the hitter's puppet
+        if (!perceived_safe && PackPerceived()) {
+            settings.quiet_everywhere = true;
+            lines.push_back("coop: null-pointer reads cannot give 0 here (HOS_COOP_NULL_READS=0, or the guest's first "
+                            "MB is not free): quiet puppets everywhere, enemies see only their own Link");
+        }
+    }
+    for (const auto& line : lines) {
+        LOG_INFO(Core, "{}", line);
+    }
+    // docs/puppet.md names LICHII_COOP_DEBUG_EQUIP for the equipment slots; the
+    // switch the code has is LICHII_COOP_DEBUG_PUPPET (the same lines). Either
+    // turns them on.
+    const std::string verbose = Env("LICHII_COOP_DEBUG_PUPPET").empty() ? Env("LICHII_COOP_DEBUG_EQUIP")
+                                                                      : Env("LICHII_COOP_DEBUG_PUPPET");
+    CoopPuppet::Configure(std::move(settings), On(verbose),
+                          [](const std::string& line) { LOG_INFO(Core, "{}", line); });
+}
+
+}  // namespace CoopPuppetConfig
+
+#endif  // LICHII_COOP

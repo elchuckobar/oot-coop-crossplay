@@ -1,0 +1,544 @@
+#include "relay.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <memory>
+#include <random>
+#include <utility>
+
+#include "bind_host.hpp"
+
+namespace coop::server::relay {
+
+namespace {
+
+// The address part, the same on every platform ENet runs on (the first
+// dotted part is in the first byte in memory).
+std::uint32_t first_bytes_value(std::uint32_t enet_host) {
+  unsigned char b[4];
+  std::memcpy(b, &enet_host, 4);
+  return (std::uint32_t{b[0]} << 24) | (std::uint32_t{b[1]} << 16) | (std::uint32_t{b[2]} << 8) | b[3];
+}
+
+}  // namespace
+
+std::string address_text(std::uint32_t enet_host) {
+  const std::uint32_t v = first_bytes_value(enet_host);
+  return std::to_string(v >> 24) + "." + std::to_string((v >> 16) & 255u) + "." +
+         std::to_string((v >> 8) & 255u) + "." + std::to_string(v & 255u);
+}
+
+Relay::Relay(RelayConfig config) : config_(std::move(config)) {
+  if (!config_.random) {
+    auto device = std::make_shared<std::random_device>();
+    config_.random = [device] {
+      return (static_cast<std::uint64_t>((*device)()) << 32) ^ static_cast<std::uint64_t>((*device)());
+    };
+  }
+}
+
+void Relay::say(const std::string& text) const {
+  if (config_.log) config_.log(text);
+}
+
+bool Relay::over_limit(std::map<std::uint32_t, Tries>& tries, std::uint32_t address,
+                       std::uint32_t limit, std::uint64_t now_ms, bool count, std::uint64_t window_ms) {
+  Tries& t = tries[address];
+  if (t.count == 0 || now_ms - t.window_start >= (window_ms != 0 ? window_ms : config_.window_ms)) {
+    t.window_start = now_ms;
+    t.count = 0;
+  }
+  if (t.count >= limit) return true;
+  if (count) ++t.count;
+  return false;
+}
+
+std::string Relay::new_code() {
+  for (;;) {
+    std::string code = make_code(config_.random());
+    if (by_code_.find(code) == by_code_.end()) return code;
+  }
+}
+
+std::vector<Outgoing> Relay::received(Endpoint from, std::span<const std::uint8_t> bytes,
+                                      std::uint64_t now_ms) {
+  std::vector<Outgoing> out;
+  if (bytes.empty() || bytes.size() > kMaxPayloadBytes + 32) return out;
+  if (has_magic(bytes)) {
+    if (auto m = decode(bytes)) control(from, *m, now_ms, out);
+    return out;
+  }
+  from_guest(from, bytes, now_ms, out);
+  return out;
+}
+
+std::map<std::uint64_t, Relay::Session>::iterator Relay::open_session(Endpoint from, const Message& m,
+                                                                       std::uint64_t now_ms,
+                                                                       std::vector<Outgoing>& out) {
+  auto refuse = [&](Refusal why) {
+    ++stats_.hosts_refused;
+    Message r;
+    r.kind = Kind::kRefused;
+    r.token = m.token;
+    r.status = static_cast<std::uint8_t>(why);
+    out.push_back({from, encode(r)});
+    return sessions_.end();
+  };
+  auto it = sessions_.find(m.token);
+  if (it == sessions_.end()) {
+    if (!config_.host_key.empty() && m.key != config_.host_key) return refuse(Refusal::kWrongKey);
+    if (sessions_.size() >= config_.max_sessions) return refuse(Refusal::kFull);
+    std::size_t same_address = 0;
+    for (const auto& [token, s] : sessions_) same_address += s.link.host == from.host ? 1u : 0u;
+    if (same_address >= config_.max_sessions_per_address) return refuse(Refusal::kTooMany);
+    if (over_limit(registers_, from.host, config_.registers_per_window, now_ms, true)) {
+      return refuse(Refusal::kSlowDown);
+    }
+    Session s;
+    s.token = m.token;
+    s.code = new_code();
+    s.link = from;
+    s.last_ms = now_ms;
+    by_code_[s.code] = s.token;
+    it = sessions_.emplace(s.token, std::move(s)).first;
+    ++stats_.hosts_registered;
+    say("host " + address_text(from.host) + " registered, join code " + show_code(it->second.code) + " (" +
+        std::to_string(sessions_.size()) + " host(s) now)");
+  }
+  it->second.link = from;
+  it->second.last_ms = now_ms;
+  return it;
+}
+
+LookupResult Relay::let_in(Endpoint from, std::optional<std::uint64_t> token, const std::string& what,
+                           std::uint64_t now_ms) {
+  if (over_limit(lookups_, from.host, config_.lookups_per_window, now_ms, false)) {
+    ++stats_.lookups_limited;
+    return LookupResult::kSlowDown;
+  }
+  if (!token) {
+    over_limit(lookups_, from.host, config_.lookups_per_window, now_ms, true);
+    ++stats_.lookups_wrong;
+    return LookupResult::kUnknown;
+  }
+  Session& s = sessions_.at(*token);
+  const bool known = s.guests.find(from.host) != s.guests.end();
+  if (!known && s.guests.size() >= config_.max_guest_addresses) return LookupResult::kFull;
+  if (!known) say("a guest from " + address_text(from.host) + " used " + what);
+  s.guests[from.host] = now_ms;
+  guest_session_[from.host] = s.token;
+  ++stats_.lookups_ok;
+  return LookupResult::kOk;
+}
+
+void Relay::control(Endpoint from, const Message& m, std::uint64_t now_ms,
+                    std::vector<Outgoing>& out) {
+  auto reply = [&](Message answer) { out.push_back({from, encode(answer)}); };
+  auto refuse = [&](Refusal why) {
+    Message r;
+    r.kind = Kind::kRefused;
+    r.token = m.token;
+    r.status = static_cast<std::uint8_t>(why);
+    reply(r);
+  };
+  switch (m.kind) {
+    case Kind::kRegister: {
+      auto it = open_session(from, m, now_ms, out);
+      if (it == sessions_.end()) return;
+      Message ok;
+      ok.kind = Kind::kRegistered;
+      ok.token = m.token;
+      ok.code = it->second.code;
+      return reply(ok);
+    }
+    case Kind::kRegisterName: {
+      const auto room = normalize_room(m.name);
+      if (!room) {
+        ++stats_.hosts_refused;
+        return refuse(Refusal::kBadName);
+      }
+      const std::string key = room_key(*room);
+      if (auto held = by_room_.find(key); held != by_room_.end() && held->second != m.token) {
+        ++stats_.rooms_taken;
+        return refuse(Refusal::kNameTaken);
+      }
+      auto it = open_session(from, m, now_ms, out);
+      if (it == sessions_.end()) return;
+      Session& s = it->second;
+      if (room_key(s.room) != key) {
+        if (!s.room.empty()) by_room_.erase(room_key(s.room));
+        by_room_[key] = s.token;
+        s.room = *room;
+        s.proof.reset();  // (a proof is for one room)
+        say("host " + address_text(from.host) + " holds room \"" + s.room + "\" (" +
+            std::to_string(by_room_.size()) + " room(s) now)");
+      }
+      Message ok;
+      ok.kind = Kind::kRegisteredName;
+      ok.token = m.token;
+      ok.code = s.code;
+      ok.name = s.room;
+      return reply(ok);
+    }
+    case Kind::kKeepalive:
+    case Kind::kLinkData:
+    case Kind::kLinkClose:
+    case Kind::kBye: {
+      auto it = sessions_.find(m.token);
+      if (it == sessions_.end()) {
+        if (m.kind != Kind::kBye) refuse(Refusal::kUnknownSession);
+        return;
+      }
+      Session& s = it->second;
+      // The host's address may change under it (its router renumbers ports);
+      // the token is what says it is the same host.
+      s.link = from;
+      s.last_ms = now_ms;
+      if (m.kind == Kind::kKeepalive) {
+        Message ok;
+        ok.kind = Kind::kRegistered;
+        ok.token = m.token;
+        ok.code = s.code;
+        return reply(ok);
+      }
+      if (m.kind == Kind::kBye) return remove_session(it, "stopped");
+      auto flow = s.flows.find(m.flow);
+      if (flow == s.flows.end()) {
+        if (m.kind == Kind::kLinkData) {
+          Message gone;
+          gone.kind = Kind::kRelayClose;
+          gone.flow = m.flow;
+          reply(gone);
+        }
+        return;
+      }
+      if (m.kind == Kind::kLinkClose) return remove_flow(s, m.flow);
+      ++stats_.to_guest;
+      out.push_back({flow->second.guest, m.payload});
+      return;
+    }
+    case Kind::kListRoom: {
+      // Over the limit: not taken and not answered (its host's link sends it again with its next keepalive).
+      if (over_limit(listings_, from.host, config_.listings_per_window, now_ms, true, config_.list_window_ms)) {
+        ++stats_.listings_limited;
+        return;
+      }
+      auto it = sessions_.find(m.token);
+      if (it == sessions_.end()) return refuse(Refusal::kUnknownSession);
+      Session& s = it->second;
+      s.link = from;
+      s.last_ms = now_ms;
+      // Only a room is listed: a join code alone is not for everyone to see.
+      const bool list_it = m.listed && !s.room.empty();
+      if (list_it && !s.listed &&
+          over_limit(new_listings_, from.host, config_.new_listings_per_window, now_ms, true)) {
+        ++stats_.listings_limited;
+        return;  // (it stays off the list until the window is over)
+      }
+      if (list_it && !s.listed) {
+        s.listed_since = ++list_order_;
+        say("host " + address_text(from.host) + " lists room \"" + s.room + "\" (" + std::to_string(listed() + 1) +
+            " listed now)");
+      } else if (!list_it && s.listed) {
+        say("host " + address_text(from.host) + " took room \"" + s.room + "\" off the list");
+      }
+      s.listed = list_it;
+      if (list_it) {
+        s.listing = m.entry;
+        s.listing.room = s.room;
+        s.listing.password = true;  // (every session has one: docs/protocol.md)
+      }
+      return;
+    }
+    case Kind::kListRooms: {
+      if (over_limit(lists_, from.host, config_.lists_per_window, now_ms, true, config_.list_window_ms)) {
+        ++stats_.lists_limited;
+        return;  // (no answer: an answer would be more bytes toward a sender that may be forged)
+      }
+      ++stats_.lists_answered;
+      return reply(list_page(m.start));
+    }
+    case Kind::kListProofs: {
+      if (over_limit(lists_, from.host, config_.lists_per_window, now_ms, true, config_.list_window_ms)) {
+        ++stats_.lists_limited;
+        return;  // (as kListRooms: one limit for both)
+      }
+      ++stats_.proofs_answered;
+      return reply(proofs_page());
+    }
+    case Kind::kRoomProof: {
+      // As often as kListRoom (its host's link sends it with each listing); no answer either way.
+      if (over_limit(listings_, from.host, config_.listings_per_window, now_ms, true, config_.list_window_ms)) {
+        ++stats_.listings_limited;
+        return;
+      }
+      auto it = sessions_.find(m.token);
+      if (it == sessions_.end() || it->second.room.empty()) return;
+      Session& s = it->second;
+      s.proof = m.proof;
+      s.proof->room = s.room;
+      ++stats_.proofs_kept;
+      return;
+    }
+    case Kind::kLookup:
+    case Kind::kLookupName: {
+      std::optional<std::uint64_t> token;
+      std::string what;
+      if (m.kind == Kind::kLookup) {
+        if (auto code = by_code_.find(m.code); code != by_code_.end()) token = code->second;
+        what = "join code " + show_code(m.code);
+      } else if (auto room = normalize_room(m.name)) {
+        if (auto held = by_room_.find(room_key(*room)); held != by_room_.end()) token = held->second;
+        what = "room \"" + *room + "\"";
+      }
+      Message found;
+      found.kind = Kind::kFound;
+      found.status = static_cast<std::uint8_t>(let_in(from, token, what, now_ms));
+      return reply(found);
+    }
+    default:
+      return;  // relay -> host or guest messages: not for us
+  }
+}
+
+void Relay::from_guest(Endpoint from, std::span<const std::uint8_t> bytes, std::uint64_t now_ms,
+                       std::vector<Outgoing>& out) {
+  if (bytes.size() > kMaxPayloadBytes) return;
+  Session* s = nullptr;
+  std::uint16_t flow = 0;
+  if (auto known = flows_by_guest_.find(from); known != flows_by_guest_.end()) {
+    s = &sessions_.at(known->second.first);
+    flow = known->second.second;
+  } else {
+    auto let_in = guest_session_.find(from.host);
+    if (let_in == guest_session_.end()) {
+      ++stats_.not_let_in;
+      return;
+    }
+    s = &sessions_.at(let_in->second);
+    if (s->flows.size() >= config_.max_flows_per_session) {
+      ++stats_.not_let_in;
+      return;
+    }
+    do {
+      flow = s->next_flow++;
+    } while (flow == 0 || s->flows.count(flow) != 0);
+    s->flows[flow] = Flow{from, now_ms};
+    flows_by_guest_[from] = {s->token, flow};
+  }
+  s->flows[flow].last_ms = now_ms;
+  s->guests[from.host] = now_ms;
+  Message m;
+  m.kind = Kind::kRelayData;
+  m.flow = flow;
+  m.payload.assign(bytes.begin(), bytes.end());
+  ++stats_.to_host;
+  out.push_back({s->link, encode(m)});
+}
+
+std::size_t Relay::listed() const {
+  return static_cast<std::size_t>(
+      std::count_if(sessions_.begin(), sessions_.end(), [](const auto& kv) { return kv.second.listed; }));
+}
+
+std::vector<RoomEntry> Relay::room_list() const {
+  std::vector<const Session*> listed;
+  for (const auto& [token, s] : sessions_) {
+    if (s.listed && !s.room.empty()) listed.push_back(&s);
+  }
+  std::sort(listed.begin(), listed.end(),
+            [](const Session* a, const Session* b) { return a->listed_since > b->listed_since; });
+  std::vector<RoomEntry> out;
+  for (const Session* s : listed) {
+    if (out.size() >= kMaxListedRooms) break;
+    out.push_back(s->listing);
+    out.back().room = s->room;  // (the name it holds now)
+  }
+  return out;
+}
+
+Message Relay::list_page(std::uint8_t start) const {
+  const std::vector<RoomEntry> all = room_list();
+  Message page;
+  page.kind = Kind::kRoomList;
+  page.total = static_cast<std::uint8_t>(all.size());
+  page.start = static_cast<std::uint8_t>(std::min<std::size_t>(start, all.size()));
+  std::size_t bytes = kMagic.size() + 4;  // (the kind, total, start and count)
+  for (std::size_t i = page.start; i < all.size(); ++i) {
+    const std::size_t more = entry_bytes(all[i]);
+    if (bytes + more > kMaxPayloadBytes) break;
+    bytes += more;
+    page.rooms.push_back(all[i]);
+  }
+  return page;
+}
+
+Message Relay::proofs_page() const {
+  std::vector<const Session*> listed;
+  for (const auto& [token, s] : sessions_) {
+    if (s.listed && !s.room.empty() && s.proof && s.proof->room == s.room) listed.push_back(&s);
+  }
+  std::sort(listed.begin(), listed.end(),
+            [](const Session* a, const Session* b) { return a->listed_since > b->listed_since; });
+  Message page;
+  page.kind = Kind::kRoomProofs;
+  std::size_t bytes = kMagic.size() + 2;  // (the kind and the count)
+  for (const Session* s : listed) {
+    const std::size_t more = proof_bytes(*s->proof);
+    if (bytes + more > kMaxPayloadBytes || page.proofs.size() >= kMaxListedRooms) break;
+    bytes += more;
+    page.proofs.push_back(*s->proof);
+  }
+  return page;
+}
+
+void Relay::remove_flow(Session& s, std::uint16_t flow) {
+  auto it = s.flows.find(flow);
+  if (it == s.flows.end()) return;
+  flows_by_guest_.erase(it->second.guest);
+  s.flows.erase(it);
+}
+
+void Relay::remove_session(std::map<std::uint64_t, Session>::iterator it, const char* why) {
+  Session& s = it->second;
+  for (const auto& [flow, f] : s.flows) flows_by_guest_.erase(f.guest);
+  for (const auto& [address, last] : s.guests) {
+    auto g = guest_session_.find(address);
+    if (g != guest_session_.end() && g->second == s.token) guest_session_.erase(g);
+  }
+  by_code_.erase(s.code);
+  if (!s.room.empty()) by_room_.erase(room_key(s.room));  // (and off the room list: it goes with the session)
+  say("host " + address_text(s.link.host) + " (join code " + show_code(s.code) +
+      (s.room.empty() ? std::string() : ", room \"" + s.room + "\"") + ") " + why + "; " +
+      std::to_string(sessions_.size() - 1) + " host(s) now");
+  sessions_.erase(it);
+}
+
+std::vector<Outgoing> Relay::tick(std::uint64_t now_ms) {
+  std::vector<Outgoing> out;
+  for (auto it = sessions_.begin(); it != sessions_.end();) {
+    auto next = std::next(it);
+    Session& s = it->second;
+    if (now_ms - s.last_ms >= config_.session_timeout_ms) {
+      remove_session(it, "went quiet");
+      it = next;
+      continue;
+    }
+    for (auto f = s.flows.begin(); f != s.flows.end();) {
+      auto fn = std::next(f);
+      if (now_ms - f->second.last_ms >= config_.flow_idle_ms) {
+        Message gone;
+        gone.kind = Kind::kRelayClose;
+        gone.flow = f->first;
+        out.push_back({s.link, encode(gone)});
+        flows_by_guest_.erase(f->second.guest);
+        s.flows.erase(f);
+      }
+      f = fn;
+    }
+    for (auto g = s.guests.begin(); g != s.guests.end();) {
+      auto gn = std::next(g);
+      if (now_ms - g->second >= config_.guest_idle_ms) {
+        auto owner = guest_session_.find(g->first);
+        if (owner != guest_session_.end() && owner->second == s.token) guest_session_.erase(owner);
+        s.guests.erase(g);
+      }
+      g = gn;
+    }
+    it = next;
+  }
+  // (the room list's asks and listings have a window of their own: a forged sender's addresses must not pile up
+  // either)
+  for (auto [table, window] : {std::pair{&lookups_, config_.window_ms}, std::pair{&registers_, config_.window_ms},
+                               std::pair{&new_listings_, config_.window_ms}, std::pair{&lists_, config_.list_window_ms},
+                               std::pair{&listings_, config_.list_window_ms}}) {
+    for (auto t = table->begin(); t != table->end();) {
+      if (now_ms - t->second.window_start >= window) {
+        t = table->erase(t);
+      } else {
+        ++t;
+      }
+    }
+  }
+  return out;
+}
+
+RelayServer::RelayServer(std::uint16_t port, std::optional<std::uint32_t> bind, RelayConfig config)
+    : port_(port), bind_(bind), relay_(std::move(config)) {
+  start_ms_ = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                             std::chrono::steady_clock::now().time_since_epoch())
+                                             .count());
+}
+
+RelayServer::~RelayServer() {
+  if (socket_ != ENET_SOCKET_NULL) enet_socket_destroy(socket_);
+}
+
+std::uint64_t RelayServer::now_ms() const {
+  const auto ms = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                 std::chrono::steady_clock::now().time_since_epoch())
+                                                 .count());
+  return ms - start_ms_;
+}
+
+bool RelayServer::start() {
+  if (socket_ != ENET_SOCKET_NULL) return true;
+  socket_ = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+  if (socket_ == ENET_SOCKET_NULL) return false;
+  if (bind_socket(socket_, bind_, port_) != 0) {
+    enet_socket_destroy(socket_);
+    socket_ = ENET_SOCKET_NULL;
+    return false;
+  }
+  enet_socket_set_option(socket_, ENET_SOCKOPT_NONBLOCK, 1);
+  enet_socket_set_option(socket_, ENET_SOCKOPT_RCVBUF, 1 << 20);
+  enet_socket_set_option(socket_, ENET_SOCKOPT_SNDBUF, 1 << 20);
+  return true;
+}
+
+std::uint16_t RelayServer::port() const {
+  if (socket_ == ENET_SOCKET_NULL) return 0;
+  ENetAddress bound{};
+  if (enet_socket_get_address(socket_, &bound) != 0) return 0;
+  return bound.port;
+}
+
+void RelayServer::send(const Outgoing& out) {
+  ENetAddress to{};
+  to.host = out.to.host;
+  to.port = out.to.port;
+  ENetBuffer buffer;
+  buffer.data = const_cast<std::uint8_t*>(out.bytes.data());
+  buffer.dataLength = out.bytes.size();
+  enet_socket_send(socket_, &to, &buffer, 1);
+}
+
+void RelayServer::service(std::uint32_t timeout_ms) {
+  if (socket_ == ENET_SOCKET_NULL) return;
+  enet_uint32 wait = ENET_SOCKET_WAIT_RECEIVE;
+  enet_socket_wait(socket_, &wait, timeout_ms);
+  std::uint8_t data[2048];
+  // A bounded number per round, so the tick still runs under a flood.
+  for (int i = 0; i < 4096; ++i) {
+    ENetAddress from{};
+    ENetBuffer buffer;
+    buffer.data = data;
+    buffer.dataLength = sizeof data;
+    const int got = enet_socket_receive(socket_, &from, &buffer, 1);
+    if (got == 0) break;
+    if (got < 0) continue;  // too long, or a reset from an old guest port
+    for (const Outgoing& out : relay_.received(Endpoint{from.host, from.port},
+                                               std::span<const std::uint8_t>(data, static_cast<std::size_t>(got)),
+                                               now_ms())) {
+      send(out);
+    }
+  }
+  const std::uint64_t now = now_ms();
+  if (now - last_tick_ms_ >= 1000) {
+    last_tick_ms_ = now;
+    for (const Outgoing& out : relay_.tick(now)) send(out);
+  }
+}
+
+}  // namespace coop::server::relay

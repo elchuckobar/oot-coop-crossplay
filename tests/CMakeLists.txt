@@ -1,0 +1,242 @@
+# A ';' in a doctest name splits the name for ctest: doctest_discover_tests
+# then registers a test that runs nothing. Refuse such names at configure time.
+file(GLOB_RECURSE coop_test_sources CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+foreach(source IN LISTS coop_test_sources)
+  # (TEST_CASE_FIXTURE's name is its second argument; tools/check_content.py refuses the same names at commit time.)
+  file(STRINGS "${source}" bad_names REGEX "((TEST_CASE|SUBCASE|SCENARIO|TEST_CASE_TEMPLATE)[(]|TEST_CASE_FIXTURE[(][^,]*,[ ]*)\"[^\"]*;[^\"]*\"")
+  if(bad_names)
+    message(FATAL_ERROR "A test name in ${source} has a ';' (ctest would run nothing for it): ${bad_names}")
+  endif()
+endforeach()
+
+add_executable(coop_tests
+  main.cpp
+  smoke_test.cpp
+  protocol/codec_test.cpp
+  protocol/fuzz_test.cpp
+  protocol/join_password_test.cpp
+  protocol/official_mark_test.cpp
+  protocol/traffic_crypto_test.cpp
+  net/clock_test.cpp
+  net/client_test.cpp
+  net/small_path_test.cpp
+  net/lag_path_test.cpp
+  net/encrypt_loopback_test.cpp
+  presence/presence_test.cpp
+  presence/show_delay_test.cpp
+  voice/jitter_test.cpp
+  voice/gate_test.cpp
+  voice/spatial_test.cpp
+  voice/engine_test.cpp
+  host/reader_test.cpp
+  host/sampler_test.cpp
+  host/flags_test.cpp
+  host/flag_watcher_test.cpp
+  host/game_flags_test.cpp
+  host/flag_events_test.cpp
+  host/game_items_test.cpp
+  host/lent_keys_test.cpp
+  host/map_drop_log_test.cpp
+  host/notify_test.cpp
+  host/one_way_keeper_test.cpp
+  host/save_transfer_test.cpp
+  host/session_test.cpp
+  host/scene_test.cpp
+  host/event_owner_test.cpp
+  overlay/overlay_test.cpp
+  overlay/map_icons_test.cpp
+  lichii/camera_test.cpp
+  lichii/settings_test.cpp
+  lichii/puppet_test.cpp
+  lichii/puppet_config_test.cpp
+  lichii/player_input_test.cpp
+  lichii/callers_test.cpp
+  lichii/hit_replay_test.cpp
+  lichii/fairy_test.cpp
+  lichii/map_refresh_test.cpp
+  lichii/rooms_test.cpp
+  lichii/objects_test.cpp
+  lichii/bomb_share_test.cpp
+  lichii/lift_player_test.cpp
+  lichii/show_delay_test.cpp
+  lichii/npc_anim_test.cpp
+  lichii/spawn_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_spawn.cpp
+  lichii/ride_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_ride.cpp
+  lichii/projectiles_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_projectiles.cpp
+  lichii/enemy_shots_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_enemy_shots.cpp
+  lichii/drops_test.cpp
+  lichii/guard_test.cpp
+  lichii/boundary_test.cpp
+  lichii/event_member_test.cpp
+  lichii/snap_test.cpp
+  lichii/follow_test.cpp
+  lichii/scrub_talk_test.cpp
+  lichii/scrub_sale_test.cpp
+  lichii/shop_sale_test.cpp
+  lichii/chests_test.cpp
+  lichii/colors_test.cpp
+  lichii/dungeon_test.cpp
+  lichii/platforms_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_platforms.cpp
+  lichii/counters_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_counters.cpp
+  lichii/actor_events_test.cpp
+  lichii/quest_test.cpp
+  lichii/story_test.cpp
+  lichii/quests_test.cpp
+  lichii/pose_test.cpp
+  lichii/local_test.cpp
+  lichii/local_game_test.cpp
+  lichii/local_view_test.cpp
+  lichii/solo_view_test.cpp
+  lichii/session_gate_test.cpp
+  lichii/session_end_test.cpp
+  lichii/world_test.cpp
+  lichii/ocarina_test.cpp
+  lichii/ocarina_sound_test.cpp
+  lichii/look_share_test.cpp
+  lichii/link_sound_test.cpp
+  lichii/pickups_test.cpp
+  lichii/testinput_test.cpp
+  lichii/time_test.cpp
+  lichii/every_test.cpp
+  lichii/hud_test.cpp
+  lichii/game_build_test.cpp
+  lichii/game_scan_test.cpp
+  lichii/boss_test.cpp
+  lichii/boss_beaten_test.cpp
+  lichii/boss_native_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_boss_native.cpp
+  lichii/boss_scenes_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_boss_scenes.cpp
+  lichii/teleport_test.cpp
+  lichii/pvp_test.cpp
+  lichii/pvp_native_test.cpp
+  lichii/dbno_test.cpp
+  lichii/dbno_body_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_dbno_body.cpp
+  lichii/difficulty_test.cpp
+  lichii/ngplus_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_ngplus_rules.cpp
+  lichii/live_events_test.cpp
+  lichii/logic_probe_test.cpp
+  lichii/shared_scenes_test.cpp
+  lichii/scrubs_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_scrubs.cpp
+  lichii/cheat_items_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_cheat_items.cpp
+  # These hook files have no emulator code, so they are tested on their own.
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_boss.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_boss_beaten.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_callers.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_camera.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_drops.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_chests.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_colors.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_dungeon.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_quest.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_story.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_quests.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_live_events.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_live_places.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_local_game.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_local_net.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_shared_scenes.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_fairy.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_map_refresh.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_rooms.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_objects_sync.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_npc_anim.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_pose.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_puppet.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_puppet_config.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_settings.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_world.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_logic_probe.cpp
+  lichii/lift_ride_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_lift_ride.cpp
+  lichii/room_objects_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_room_objects.cpp
+  lichii/switch_share_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_switch_share.cpp
+  lichii/caller_orders_test.cpp
+  lichii/char_colours_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_char_colours.cpp
+  lichii/eye_switch_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_eye_switch.cpp
+  lichii/event_result_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_event_result.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_ocarina.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_ocarina_sound.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_look_share.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_voice.cpp
+  lichii/voice_test.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_puppet_sound.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_link_sound.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_puppet_flame.cpp
+  lichii/puppet_flame_test.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_pickups.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_testinput.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_teleport.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_pvp.cpp
+  lichii/lobby_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_lobby.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_dbno.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_difficulty.cpp
+  lichii/mod_share_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_mod_share.cpp
+  lichii/pack_notice_test.cpp
+  lichii/name_privacy_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_name_privacy.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook/coop_time_sync.cpp
+)
+target_include_directories(coop_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../lichii/hook)
+# The Hookshot module and our patch to Hookshot (hookshot/): what can be checked without the game.
+target_sources(coop_tests PRIVATE hookshot/module_test.cpp hookshot/draw_test.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_draw.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_dbno_draw.cpp
+  hookshot/hud_dim_test.cpp
+  hookshot/discord_activity_test.cpp
+  hookshot/skip_title_test.cpp
+  hookshot/chatbox_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_chatbox.cpp
+  hookshot/cheats_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_cheats_panel.cpp
+  hookshot/png_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_png.cpp
+  hookshot/window_brand_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_window_brand.cpp
+  hookshot/title_menu_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_title_menu.cpp
+  hookshot/pause_menu_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_pause_menu.cpp
+  hookshot/original_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_original.cpp
+  hookshot/host_menu_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_host_menu.cpp
+  hookshot/input_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_input.cpp
+  hookshot/mods_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mod_json.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mod_library.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mods.cpp
+  hookshot/mod_plugins_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mod_plugins.cpp
+  hookshot/mod_screens_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mod_screens.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mod_guard.cpp
+  hookshot/rando_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_rando.cpp
+  hookshot/mods_tab_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_mods_tab.cpp
+  hookshot/look_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look.cpp
+  hookshot/look_paint_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look_paint.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look_parts.cpp
+  hookshot/look_menu_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look_menu.cpp
+  hookshot/look_view_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look_view.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_look_tunic.cpp
+  hookshot/texture_override_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_texture.c
+  hookshot/lobby_tab_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_lobby_tab.cpp
+  hookshot/pause_tab_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_pause_tab.cpp
+  hookshot/title_native_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_title_native.cpp
+  hookshot/auto_rejoin_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_auto_rejoin.cpp
+  hookshot/lan_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_lan.cpp
+  hookshot/browse_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_browse.cpp
+  hookshot/longshot_settings_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_longshot_settings.cpp
+  hookshot/pad_order_test.cpp
+  hookshot/i18n_test.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_i18n.cpp)
+target_include_directories(coop_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src)
+if(NOT WIN32)   # the module's Linux clipboard (wl-copy, xclip, xsel), tried with stand-in tools
+  target_sources(coop_tests PRIVATE hookshot/clipboard_posix_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src/coop_clipboard_posix.cpp)
+endif()
+target_link_libraries(coop_tests PRIVATE coop coop_presence coop_host coop_overlay coop_voice monocypher doctest::doctest coop_warnings)
+# The session tests run the real server in process.
+target_link_libraries(coop_tests PRIVATE coop_server_lib)
+doctest_discover_tests(coop_tests)
+
+add_subdirectory(server)
+
+# The test tool runs a server and two clients for 3 s and loses nothing.
+add_test(NAME coop_test_two_clients COMMAND coop_test --clients 2 --seconds 3 --port 0 --report-every 0)
+
+# Where the test data files are (source paths are trimmed out of __FILE__, cmake/trim_paths.cmake).
+target_compile_definitions(coop_tests PRIVATE COOP_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+# The sample code mod (hookshot/samples/hello-mod), loaded through the real loader by mod_plugins_test.cpp.
+add_library(coop_sample_mod MODULE ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/samples/hello-mod/hello_mod.c)
+target_include_directories(coop_sample_mod PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/src)
+set_target_properties(coop_sample_mod PROPERTIES PREFIX "" OUTPUT_NAME hello_mod C_VISIBILITY_PRESET hidden)
+add_dependencies(coop_tests coop_sample_mod)
+target_compile_definitions(coop_tests PRIVATE COOP_SAMPLE_MOD="$<TARGET_FILE:coop_sample_mod>"
+  COOP_SAMPLE_MOD_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../hookshot/samples/hello-mod/mod.json")
