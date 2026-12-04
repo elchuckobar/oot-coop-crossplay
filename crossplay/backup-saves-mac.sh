@@ -23,9 +23,10 @@ fi
 stamp=$(date +%Y-%m-%d_%H-%M-%S)
 dest="$dest_root/$stamp"
 mkdir -p "$dest"
-cp -Rp "$src" "$dest/"
+# pso_archive is nxnative's pipeline cache (1.5 GB here, rebuilt on demand) and temp is scratch; the saves are in save
+rsync -a --exclude pso_archive --exclude temp "$src" "$dest/"
 size=$(du -sh "$dest" | cut -f1)
 echo "Backup fertig: $dest ($size)"
-echo "Wiederherstellen: Spiel beenden, dann den Ordner $title aus dem Backup nach"
-echo "  $HOME/Library/Application Support/nxnative/"
+echo "Wiederherstellen: Spiel beenden, dann den Ordner save aus $dest/$title nach"
+echo "  $src/"
 echo "kopieren und den vorhandenen ersetzen."

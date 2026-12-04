@@ -28,13 +28,13 @@ Wenn du hostest, läuft der Co-op über **deinen geladenen Spielstand**: Alles, 
 cd ~/Projects/oot-coop-crossplay && sh crossplay/backup-saves-mac.sh
 ```
 
-Das kopiert den kompletten nxnative-Ordner des Spiels (`~/Library/Application Support/nxnative/0400486024DEC000`, Einstellungen und Spielstände) nach `~/Documents/OoT Spielstand-Backups/<Datum_Uhrzeit>/`. Es wird nur kopiert, nichts verschoben oder gelöscht. Anderes Ziel, z. B. ein USB-Stick: `sh crossplay/backup-saves-mac.sh "/Volumes/Stick/OoT Backups"`.
+Das kopiert den nxnative-Ordner des Spiels (`~/Library/Application Support/nxnative/0400486024DEC000`, Einstellungen und Spielstände, ohne den Shader-Cache `pso_archive`) nach `~/Documents/OoT Spielstand-Backups/<Datum_Uhrzeit>/`. Es wird nur kopiert, nichts verschoben oder gelöscht. Anderes Ziel, z. B. ein USB-Stick: `sh crossplay/backup-saves-mac.sh "/Volumes/Stick/OoT Backups"`.
 
 `setup-mac.sh` macht beim Einrichten automatisch ein erstes Backup.
 
-**Getrennt spielen (Solo und Co-op):** Vor dem Co-op sichern, dann im Spiel einen **neuen** Spielstand für den Co-op anlegen. Zurück zum Solo-Spiel: Spiel beenden und den Ordner `0400486024DEC000` aus dem Solo-Backup nach `~/Library/Application Support/nxnative/` zurückkopieren (vorher den aktuellen Stand ebenfalls sichern, dann ist auch der Co-op-Stand nicht weg).
+**Getrennt spielen (Solo und Co-op):** Vor dem Co-op sichern, dann im Spiel einen **neuen** Spielstand für den Co-op anlegen. Zurück zum Solo-Spiel: Spiel beenden und den Ordner `save` aus dem Solo-Backup nach `~/Library/Application Support/nxnative/0400486024DEC000/` zurückkopieren (vorher den aktuellen Stand ebenfalls sichern, dann ist auch der Co-op-Stand nicht weg).
 
-> Wo nxnative die Spielstände genau ablegt, ist nicht offiziell dokumentiert. Deshalb sichert das Skript den ganzen Spiel-Ordner. Falls er bei dir anders heißt oder fehlt, meldet das Skript es.
+> Die Spielstände liegen im Unterordner `save`. `save.work` ist nxnatives Arbeitskopie (wird bei jedem Start neu aus `save` angelegt), `save-backups` seine eigene Kopie des Stands bei jedem Spielstart. Fehlt der Spiel-Ordner bei dir, meldet das Skript es.
 
 ## Hosten im gleichen WLAN
 1. **OOT Co-op** im Finder öffnen (`~/Applications`).
