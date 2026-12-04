@@ -108,6 +108,8 @@ directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
   IFS= read -r module
   IFS= read -r state
 } < "$directory/oot-coop-paths"
+# A second player's game on this Mac (crossplay/local-coop-mac.sh) keeps its co-op settings in a folder of its own.
+state="${COOP_NXNATIVE_STATE:-$state}"
 
 unset LICHII_COOP_SERVER LICHII_COOP_PORT LICHII_COOP_PASSWORD
 export DM_ROMFS_OVERLAY="$overlay" COOP_NXNATIVE_PUPPET_PREFLIGHT=1
@@ -124,6 +126,18 @@ fi
 unset COOP_NXNATIVE_PAUSE_PACK
 if /usr/bin/plutil -extract pause_menu.0 raw -o - "$overlay/../coop_puppet.json" >/dev/null 2>&1; then
   export COOP_NXNATIVE_PAUSE_PACK=1
+fi
+# Which save this session plays on (crossplay/choose-save-mac.sh): the solo save, or a co-op save of its own.
+# A save the caller chose already (local-coop-mac.sh, for player 2) is not asked for.
+unset COOP_NXNATIVE_FRIEND
+chooser="$here/../../crossplay/choose-save-mac.sh"
+if [ -f "$chooser" ] && [ -z "${DM_SAVE:-}" ]; then
+  choice=$(/bin/sh "$chooser") || exit 0
+  save=$(printf '%s\n' "$choice" | sed -n 1p)
+  if [ -n "$save" ]; then
+    # nxnative has one cloud save a title: a co-op save must never replace the solo save there.
+    export DM_SAVE="$save" DM_SAVE_SYNC=0 COOP_NXNATIVE_FRIEND="$(printf '%s\n' "$choice" | sed -n 2p)"
+  fi
 fi
 exec /bin/sh "$here/../probe/run.sh" "$app"
 LAUNCH

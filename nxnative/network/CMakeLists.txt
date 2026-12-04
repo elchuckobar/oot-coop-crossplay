@@ -47,12 +47,14 @@ if(APPLE)
     "${repo}/nxnative/probe/game_call.cpp"
     "${repo}/nxnative/probe/game_call.S"
     "${repo}/nxnative/probe/multiplayer_menu.mm"
+    "${repo}/nxnative/probe/local_seat.mm"
     "${repo}/lichii/hook/coop_colors.cpp")
   target_compile_definitions(coop_nxnative_probe PRIVATE COOP_NXNATIVE_NETWORK=1)
   set_property(TARGET coop_nxnative_probe PROPERTY OBJCXX_STANDARD 20)
   target_compile_options(coop_nxnative_probe PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
   find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
-  target_link_libraries(coop_nxnative_probe PRIVATE nxnative_loopback "${APPKIT_FRAMEWORK}")
+  find_library(GAMECONTROLLER_FRAMEWORK GameController REQUIRED)
+  target_link_libraries(coop_nxnative_probe PRIVATE nxnative_loopback "${APPKIT_FRAMEWORK}" "${GAMECONTROLLER_FRAMEWORK}")
   # The existing run.sh injects this path for both build variants.
   set_target_properties(coop_nxnative_probe PROPERTIES
     SUFFIX ".dylib" LIBRARY_OUTPUT_DIRECTORY "${repo}/nxnative/probe/build")
@@ -90,6 +92,14 @@ if(APPLE)
   target_link_libraries(nxnative_saved_hosts_check PRIVATE "-framework Foundation")
   add_test(NAME nxnative_saved_hosts_check COMMAND nxnative_saved_hosts_check)
   set_tests_properties(nxnative_saved_hosts_check PROPERTIES TIMEOUT 10)
+
+  # Which controller a game of local co-op takes (local_seat.hpp): Foundation only, no controller.
+  add_executable(nxnative_local_seat_check "${repo}/nxnative/probe/local_seat_test.mm")
+  set_property(TARGET nxnative_local_seat_check PROPERTY OBJCXX_STANDARD 20)
+  target_compile_options(nxnative_local_seat_check PRIVATE -fobjc-arc -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(nxnative_local_seat_check PRIVATE "-framework Foundation")
+  add_test(NAME nxnative_local_seat_check COMMAND nxnative_local_seat_check)
+  set_tests_properties(nxnative_local_seat_check PROPERTIES TIMEOUT 10)
 endif()
 
 add_executable(nxnative_remote_check remote_peer_test.cpp)

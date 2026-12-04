@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - nxnative/**
+      - crossplay/**
       - hookshot/src/**
       - .github/workflows/mac-check.yml
 
@@ -29,6 +30,9 @@ jobs:
 
       - name: Build the Mac co-op module and run nxnative tests
         run: sh nxnative/network/build-shared.sh
+
+      - name: Test the launcher's save chooser
+        run: sh crossplay/choose-save-mac-test.sh
 
       - name: Verify both libraries are ARM64
         run: |

@@ -34,7 +34,7 @@ Das kopiert den nxnative-Ordner des Spiels (`~/Library/Application Support/nxnat
 
 `setup-mac.sh` macht beim Einrichten automatisch ein erstes Backup.
 
-**Getrennt spielen (Solo und Co-op):** Vor dem Co-op sichern, dann im Spiel einen **neuen** Spielstand für den Co-op anlegen. Zurück zum Solo-Spiel: Spiel beenden und den Ordner `save` aus dem Solo-Backup nach `~/Library/Application Support/nxnative/0400486024DEC000/` zurückkopieren (vorher den aktuellen Stand ebenfalls sichern, dann ist auch der Co-op-Stand nicht weg).
+**Getrennt spielen (Solo und Co-op):** „OOT Co-op“ fragt bei jedem Start, mit welchem Spielstand du spielst: **Solo** (derselbe wie im normalen Zelda) oder ein **Co-op-Spielstand** mit eigenem Namen, zum Beispiel einer je Freund. Ein neuer Co-op-Spielstand beginnt leer oder als Kopie deines Solo-Stands. Jeder liegt als eigener Ordner `save-coop-<Name>` neben `save`; dein Solo-Stand wird im Co-op nicht angefasst, und das Backup-Skript sichert alle mit. Der Name darf kein `-`, `.`, `_` oder `/` enthalten. Heißt der Spielstand wie ein Eintrag unter **Saved hosts**, ist dieser Freund im Multiplayer-Fenster vorausgewählt. Der gemeinsame Fortschritt liegt beim Host: Für eine durchgehende Geschichte hostet immer derselbe. Für Co-op-Spielstände sind nxnatives Cloud-Spielstände abgeschaltet, weil ein Spiel dort nur einen Stand hat.
 
 > Die Spielstände liegen im Unterordner `save`. `save.work` ist nxnatives Arbeitskopie (wird bei jedem Start neu aus `save` angelegt), `save-backups` seine eigene Kopie des Stands bei jedem Spielstart. Fehlt der Spiel-Ordner bei dir, meldet das Skript es.
 
@@ -64,6 +64,17 @@ Zwei Wege, beide im selben Fenster:
 **Multiplayer → Join**, seine Zeile (Adresse und Passwort) ins Adressfeld einfügen oder Adresse, Port und Passwort einzeln eingeben. Laut Mac-Fork kann ein Beitritt vom Finder aus bei „Connecting“ hängen; dann lieber du hosten.
 
 **Freunde merken:** Unter **Saved hosts** einen Namen eintragen und **Save** drücken (oder direkt **Join**): Adresse, Port und Passwort sind dann unter diesem Namen gesichert. Beim nächsten Mal den Namen in der Liste wählen und **Join** drücken. **Remove** löscht den gewählten Eintrag. Gespeichert wird in `~/Library/Preferences/org.ootcoop.mac.plist`, Passwörter als Klartext.
+
+## Zu zweit an einem Mac (Versuch)
+Zwei Spieler an einem Mac, jeder mit eigenem Controller und eigenem Fenster:
+
+```sh
+cd ~/Projects/oot-coop-crossplay && sh crossplay/local-coop-mac.sh
+```
+
+Das startet das Spiel zweimal nebeneinander: links Spieler 1 (Spielstand-Auswahl wie immer), rechts Spieler 2 (ohne Ton). Jedes Fenster nimmt einen Controller und liest ihn auch, wenn das andere Fenster aktiv ist; die Tastatur steuert immer das aktive Fenster. In beiden einen Spielstand laden, dann links **Cmd+Shift+M → Host LAN**, rechts **Cmd+Shift+M → Join** (Adresse `127.0.0.1` und Passwort sind eingetragen).
+
+Spieler 2 hat einen eigenen Ordner `player2` neben `save` (beim ersten Mal eine Kopie deines Solo-Stands), ohne Cloud-Spielstand, und einen eigenen Nickname. Es sind zwei getrennte Spiele: Jedes Fenster hat seine eigene Kamera, ein gemeinsames Bild gibt es nicht. Controller, die nxnative selbst über HID liest (Joy-Cons, Switch-2-Controller), lassen sich so nicht aufteilen.
 
 ## Aktualisieren
 Nur zusammen mit deinem Kumpel (er braucht dann ein neues Kit aus diesem Repo):

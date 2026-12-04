@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <ifaddrs.h>
@@ -14,6 +15,7 @@
 #include "../../hookshot/src/hos_coop_host.h"
 #include "../../hookshot/src/hos_coop_draw.h"
 #include "../../hookshot/src/hos_coop_mac_peers.h"
+#include "local_seat.hpp"
 #include "multiplayer_menu.hpp"
 #include "saved_hosts.hpp"
 
@@ -201,7 +203,9 @@ NSColor* marker_color(std::uint32_t rgba) {
   if (self) {
     _api = api;
     _queue = dispatch_queue_create("org.ootcoop.mac.session", DISPATCH_QUEUE_SERIAL);
-    _saved = coop_nxnative::saved_settings();
+    // A second player's game on this Mac (local_seat.hpp) keeps a nickname and hosts of its own.
+    _saved = coop_nxnative::saved_settings(coop_nxnative::local_seat() > 1 ? @"org.ootcoop.mac.seat2"
+                                                                           : @"org.ootcoop.mac");
   }
   return self;
 }
@@ -433,7 +437,8 @@ NSColor* marker_color(std::uint32_t rgba) {
     heading.font = [NSFont systemFontOfSize:19 weight:NSFontWeightSemibold];
     [stack addArrangedSubview:heading];
     NSString* nickname = [_saved stringForKey:coop_nxnative::kSavedNickname];
-    _name = [NSTextField textFieldWithString:nickname.length ? nickname : @"MacLink"];
+    NSString* unnamed = coop_nxnative::local_seat() > 1 ? @"MacLink 2" : @"MacLink";
+    _name = [NSTextField textFieldWithString:nickname.length ? nickname : unnamed];
     _address = [NSTextField textFieldWithString:@""];
     _address.placeholderString = @"192.168.1.10, or paste the invite line";
     _port = [NSTextField textFieldWithString:@"27510"];
@@ -464,6 +469,16 @@ NSColor* marker_color(std::uint32_t rgba) {
     [stack insertArrangedSubview:[NSTextField labelWithString:@"Saved hosts"] atIndex:3];
     [friends.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
     [self reloadFriends:nil];
+    // A co-op save chosen at launch carries a friend's name (crossplay/choose-save-mac.sh): that host is ready to
+    // join, or the name is ready to save one under.
+    if (const char* save_name = std::getenv("COOP_NXNATIVE_FRIEND")) {
+      NSString* chosen = [NSString stringWithUTF8String:save_name] ?: @"";
+      _friendName.stringValue = chosen;
+      if (coop_nxnative::saved_hosts(_saved)[chosen]) {
+        [_friends selectItemWithTitle:chosen];
+        [self pickFriend:nil];
+      }
+    }
     [stack addArrangedSubview:[NSTextField labelWithString:@"Room password"]];
     _password = [[NSSecureTextField alloc] initWithFrame:NSZeroRect];
     _password.placeholderString = @"Required to join; blank when hosting: your last one, or a new one";
@@ -489,6 +504,14 @@ NSColor* marker_color(std::uint32_t rgba) {
     _status.selectable = YES;
     [stack addArrangedSubview:_status];
     [_status.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+  }
+  // A second player's game on this Mac joins the first one, with the room password that one hosts with.
+  if (coop_nxnative::local_seat() > 1) {
+    if (!_address.stringValue.length) _address.stringValue = @"127.0.0.1";
+    if (!_password.stringValue.length) {
+      _password.stringValue =
+          [coop_nxnative::saved_settings() stringForKey:coop_nxnative::kSavedHostPassword] ?: @"";
+    }
   }
   [content addSubview:_panel positioned:NSWindowAbove relativeTo:nil];
   auto* width = [_panel.widthAnchor constraintEqualToConstant:490];
