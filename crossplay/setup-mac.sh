@@ -7,6 +7,7 @@
 #
 # Without arguments it asks for both paths (you can drag the files into the Terminal window).
 # The second path may also be an extracted RomFS folder. Nothing from the game leaves your Mac.
+# Optional: an AppIcon.icns in ~/Library/Application Support/OOT Co-op Setup becomes the launcher's icon.
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -57,6 +58,17 @@ say "Baue den Puppet-Pack aus deinen eigenen Spieldaten (kann ein paar Minuten d
 
 say "Baue die Co-op-Bibliotheken und installiere den Launcher"
 sh nxnative/network/install-menu.sh "$app" "$puppet/romfs"
+
+# install-menu.sh builds the launcher anew on every run, so an icon of your own is put back here. The image stays on this Mac.
+icon="$work/AppIcon.icns"
+launcher="$HOME/Applications/OOT Co-op.app"
+if [ -f "$icon" ]; then
+  say "Setze dein eigenes Icon ein"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AppIcon' "$launcher/Contents/Info.plist" &&
+    cp "$icon" "$launcher/Contents/Resources/AppIcon.icns" &&
+    /usr/bin/codesign --force --sign - "$launcher" && touch "$launcher" ||
+    echo "Das Icon konnte nicht gesetzt werden. Der Launcher funktioniert trotzdem."
+fi
 
 say "Fertig"
 grep -n 'kProtocolVersion = ' coop/protocol/include/coop/protocol/messages.hpp | sed 's/.*= /Netzwerkprotokoll: /; s/;//'

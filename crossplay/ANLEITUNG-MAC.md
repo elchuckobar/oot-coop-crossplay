@@ -21,6 +21,8 @@ Voraussetzungen: Apple-Silicon-Mac, eine **funktionierende nxnative-App** des Sp
 3. Das Skript fragt nach zwei Pfaden: einfach die **nxnative-App** und danach die **.nup** ins Terminal-Fenster ziehen, jeweils Enter.
 4. Es baut den Puppet-Pack aus deinen Spieldaten, kompiliert die Co-op-Bibliotheken und legt **„OOT Co-op“** in `~/Applications` an.
 
+Eigenes Icon (optional): Lege eine `AppIcon.icns` nach `~/Library/Application Support/OOT Co-op Setup/`. `setup-mac.sh` setzt sie bei jedem Lauf in den Launcher ein. Die Datei bleibt auf deinem Mac und gehört nicht ins Repo.
+
 ## Spielstände sichern (vor jedem Co-op!)
 Wenn du hostest, läuft der Co-op über **deinen geladenen Spielstand**: Alles, was ihr gemeinsam macht, wird dort gespeichert. Deshalb vorher sichern:
 
