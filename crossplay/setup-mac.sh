@@ -44,6 +44,9 @@ venv="$work/pack-env"
 puppet="$work/puppet"
 mkdir -p "$work"
 
+say "Sichere deine bisherigen Spielstände (nur Kopie, nichts wird verschoben)"
+sh "$repo/crossplay/backup-saves-mac.sh" || echo "Kein Backup gemacht (siehe oben). Weiter mit dem Setup."
+
 say "Python-Umgebung für den Puppet-Pack"
 [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
 "$venv/bin/python" -m pip install --quiet --upgrade pip
