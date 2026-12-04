@@ -15,6 +15,7 @@
 #include "../../hookshot/src/hos_coop_draw.h"
 #include "../../hookshot/src/hos_coop_mac_peers.h"
 #include "multiplayer_menu.hpp"
+#include "saved_hosts.hpp"
 
 namespace {
 
@@ -181,6 +182,9 @@ NSColor* marker_color(std::uint32_t rgba) {
   NSTextField* _port;
   NSTextField* _password;
   NSStackView* _passwordRow;
+  NSUserDefaults* _saved;
+  NSPopUpButton* _friends;
+  NSTextField* _friendName;
   NSTextField* _status;
   NSButton* _host;
   NSButton* _join;
@@ -197,6 +201,7 @@ NSColor* marker_color(std::uint32_t rgba) {
   if (self) {
     _api = api;
     _queue = dispatch_queue_create("org.ootcoop.mac.session", DISPATCH_QUEUE_SERIAL);
+    _saved = coop_nxnative::saved_settings();
   }
   return self;
 }
@@ -427,7 +432,8 @@ NSColor* marker_color(std::uint32_t rgba) {
     auto* heading = [NSTextField labelWithString:@"Multiplayer"];
     heading.font = [NSFont systemFontOfSize:19 weight:NSFontWeightSemibold];
     [stack addArrangedSubview:heading];
-    _name = [NSTextField textFieldWithString:@"MacLink"];
+    NSString* nickname = [_saved stringForKey:coop_nxnative::kSavedNickname];
+    _name = [NSTextField textFieldWithString:nickname.length ? nickname : @"MacLink"];
     _address = [NSTextField textFieldWithString:@""];
     _address.placeholderString = @"192.168.1.10, or paste the invite line";
     _port = [NSTextField textFieldWithString:@"27510"];
@@ -437,9 +443,30 @@ NSColor* marker_color(std::uint32_t rgba) {
       [stack addArrangedSubview:field];
       [field.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
     }
+    // Saved hosts (saved_hosts.hpp), below the nickname (indexes 1 and 2 after the heading): choosing one fills
+    // the address, port and password to join that friend again.
+    _friends = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _friends.target = self;
+    _friends.action = @selector(pickFriend:);
+    _friendName = [NSTextField textFieldWithString:@""];
+    _friendName.placeholderString = @"Name, to save this host";
+    auto* save = button(@"Save", self, @selector(saveFriend:));
+    auto* remove = button(@"Remove", self, @selector(removeFriend:));
+    for (NSView* fixed in @[_friends, save, remove]) {
+      [fixed setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    }
+    // A long saved name shortens in the list instead of pushing the name field out of the panel.
+    [_friends setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                       forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_friendName.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
+    auto* friends = [NSStackView stackViewWithViews:@[_friends, _friendName, save, remove]];
+    [stack insertArrangedSubview:friends atIndex:3];
+    [stack insertArrangedSubview:[NSTextField labelWithString:@"Saved hosts"] atIndex:3];
+    [friends.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+    [self reloadFriends:nil];
     [stack addArrangedSubview:[NSTextField labelWithString:@"Room password"]];
     _password = [[NSSecureTextField alloc] initWithFrame:NSZeroRect];
-    _password.placeholderString = @"Required to join; leave blank to generate one when hosting";
+    _password.placeholderString = @"Required to join; blank when hosting: your last one, or a new one";
     auto* show = [NSButton checkboxWithTitle:@"Show password" target:self action:@selector(togglePassword:)];
     [show setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     _passwordRow = [NSStackView stackViewWithViews:@[_password, show]];
@@ -478,6 +505,53 @@ NSColor* marker_color(std::uint32_t rgba) {
   [self refreshPeers];
 }
 
+- (void)reloadFriends:(NSString*)selected {
+  [_friends removeAllItems];
+  [_friends addItemWithTitle:@"Choose a saved host"];
+  [_friends addItemsWithTitles:coop_nxnative::saved_host_names(_saved)];
+  if (selected) [_friends selectItemWithTitle:selected];
+}
+
+- (void)pickFriend:(id)sender {
+  (void)sender;
+  NSString* name = _friends.titleOfSelectedItem;
+  NSDictionary<NSString*, NSString*>* host = coop_nxnative::saved_hosts(_saved)[name ?: @""];
+  if (!host) return;  // the first row, "Choose a saved host"
+  _friendName.stringValue = name;
+  _address.stringValue = host[@"address"];
+  _port.stringValue = host[@"port"];
+  _password.stringValue = host[@"password"];
+}
+
+// Saves the host in the fields under the name beside the list; Join does the same when a name is there.
+- (BOOL)rememberFriend {
+  if (!coop_nxnative::save_host(_saved, _friendName.stringValue, _address.stringValue, _port.stringValue,
+                                _password.stringValue)) return NO;
+  [self reloadFriends:[_friendName.stringValue stringByTrimmingCharactersInSet:
+      NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+  return YES;
+}
+
+- (void)saveFriend:(id)sender {
+  (void)sender;
+  _inputError = [self rememberFriend] ? nil : @"Enter the host's address and a name to save it under.";
+  [self refresh];
+}
+
+- (void)removeFriend:(id)sender {
+  (void)sender;
+  coop_nxnative::remove_host(_saved, _friends.titleOfSelectedItem);
+  _friendName.stringValue = @"";
+  [self reloadFriends:nil];
+}
+
+// The room password to host with: the field's, or with the field blank the one hosted with last time, so an
+// invite sent once stays valid. Blank the first time: the module generates one, and refresh keeps it.
+- (NSString*)hostPassword {
+  NSString* password = _password.stringValue;
+  return password.length ? password : [_saved stringForKey:coop_nxnative::kSavedHostPassword] ?: @"";
+}
+
 - (void)togglePassword:(NSButton*)sender {
   [_panel.window endEditingFor:nil];
   const bool visible = sender.state == NSControlStateValueOn;
@@ -512,6 +586,10 @@ NSColor* marker_color(std::uint32_t rgba) {
   } else if (_inputError) {
     _status.stringValue = _inputError;
   } else if (status.state == HOS_COOP_HOSTING) {
+    NSString* hosted = [NSString stringWithUTF8String:status.password];
+    if (hosted.length && ![hosted isEqualToString:[_saved stringForKey:coop_nxnative::kSavedHostPassword]]) {
+      [_saved setObject:hosted forKey:coop_nxnative::kSavedHostPassword];
+    }
     auto* address = lan_addresses(status.port);
     NSMutableString* text = [NSMutableString stringWithFormat:@"Hosting · %u player(s)\nLAN: %@",
         static_cast<unsigned>(status.players), address.length ? address : @"no active LAN address"];
@@ -565,9 +643,10 @@ NSColor* marker_color(std::uint32_t rgba) {
 - (void)host:(id)sender {
   (void)sender;
   NSString* name = _name.stringValue;
-  NSString* password = _password.stringValue;
+  NSString* password = [self hostPassword];
   const int port = [self selectedPort];
   if (!port) return;
+  [_saved setObject:name forKey:coop_nxnative::kSavedNickname];
   [self run:^{
     HosCoopHostOptions options{};
     options.size = sizeof(options);
@@ -581,9 +660,10 @@ NSColor* marker_color(std::uint32_t rgba) {
 - (void)hostOnline:(id)sender {
   (void)sender;
   NSString* name = _name.stringValue;
-  NSString* password = _password.stringValue;
+  NSString* password = [self hostPassword];
   const int port = [self selectedPort];
   if (!port) return;
+  [_saved setObject:name forKey:coop_nxnative::kSavedNickname];
   [self run:^{
     HosCoopHostOptions options{};
     options.size = sizeof(options);
@@ -621,6 +701,8 @@ NSColor* marker_color(std::uint32_t rgba) {
     if (!port) return;
     address = [NSString stringWithFormat:@"%@:%d", address, port];
   }
+  [_saved setObject:name forKey:coop_nxnative::kSavedNickname];
+  [self rememberFriend];
   [self run:^{
     HosCoopJoinOptions options{sizeof(HosCoopJoinOptions), name.UTF8String,
                               address.UTF8String, password.UTF8String};

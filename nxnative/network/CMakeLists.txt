@@ -82,6 +82,14 @@ if(APPLE)
       "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:coop_nxnative_probe>"
       "$<TARGET_FILE:nxnative_dylib_load_check>")
   set_tests_properties(nxnative_dylib_load_check PROPERTIES TIMEOUT 10)
+
+  # What the Multiplayer panel remembers (saved_hosts.hpp): Foundation only, no window.
+  add_executable(nxnative_saved_hosts_check "${repo}/nxnative/probe/saved_hosts_test.mm")
+  set_property(TARGET nxnative_saved_hosts_check PROPERTY OBJCXX_STANDARD 20)
+  target_compile_options(nxnative_saved_hosts_check PRIVATE -fobjc-arc -UNDEBUG -Wall -Wextra -Werror)
+  target_link_libraries(nxnative_saved_hosts_check PRIVATE "-framework Foundation")
+  add_test(NAME nxnative_saved_hosts_check COMMAND nxnative_saved_hosts_check)
+  set_tests_properties(nxnative_saved_hosts_check PROPERTIES TIMEOUT 10)
 endif()
 
 add_executable(nxnative_remote_check remote_peer_test.cpp)

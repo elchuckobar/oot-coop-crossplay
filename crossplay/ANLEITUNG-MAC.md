@@ -45,6 +45,8 @@ Das kopiert den nxnative-Ordner des Spiels (`~/Library/Application Support/nxnat
 
 macOS fragt beim ersten Hosten nach **Zugriff auf das lokale Netzwerk**: erlauben.
 
+Das Fenster merkt sich deinen Nickname und das Raum-Passwort: Bleibt das Passwortfeld beim Hosten leer, gilt wieder das vom letzten Mal. Eine einmal verschickte Tailscale-Einladung bleibt so gültig.
+
 ## Hosten übers Internet
 Zwei Wege, beide im selben Fenster:
 
@@ -60,6 +62,8 @@ Zwei Wege, beide im selben Fenster:
 
 ## Beitreten (falls er hostet)
 **Multiplayer → Join**, seine Zeile (Adresse und Passwort) ins Adressfeld einfügen oder Adresse, Port und Passwort einzeln eingeben. Laut Mac-Fork kann ein Beitritt vom Finder aus bei „Connecting“ hängen; dann lieber du hosten.
+
+**Freunde merken:** Unter **Saved hosts** einen Namen eintragen und **Save** drücken (oder direkt **Join**): Adresse, Port und Passwort sind dann unter diesem Namen gesichert. Beim nächsten Mal den Namen in der Liste wählen und **Join** drücken. **Remove** löscht den gewählten Eintrag. Gespeichert wird in `~/Library/Preferences/org.ootcoop.mac.plist`, Passwörter als Klartext.
 
 ## Aktualisieren
 Nur zusammen mit deinem Kumpel (er braucht dann ein neues Kit aus diesem Repo):
