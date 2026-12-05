@@ -191,6 +191,24 @@ bool MayPoint(std::uint64_t w) {
 
 } // namespace
 
+std::uint64_t CurrentEvent(Reader read, void* context, std::uint64_t main) {
+    std::uint64_t manager = 0;
+    std::uint64_t session = 0;
+    std::uint64_t events = 0;
+    std::uint64_t event = 0;
+    std::uint32_t count = 0;
+    std::uint32_t current = 0;
+    if (read(context, main + addr::kEventStatePtr, &manager, 8) && manager != 0 &&
+        read(context, manager + addr::kEventSession, &session, 8) && session != 0 &&
+        read(context, session + addr::kSessionEvents, &events, 8) && events != 0 &&
+        read(context, session + addr::kSessionCount, &count, 4) &&
+        read(context, session + addr::kSessionCurrent, &current, 4) && current < count && count < 0x100 &&
+        read(context, events + 8ull * current, &event, 8)) {
+        return event;
+    }
+    return 0;
+}
+
 std::optional<std::string> FindRunningEvent(Reader read, void* context, std::uint64_t main,
                                             const std::vector<std::string_view>& names) {
     if (names.empty()) {

@@ -102,10 +102,12 @@ public:
         main_ = main;
         face_ = Face{actor, x, z};
     }
-    void WantSkip(std::uint64_t main) {
+    // `only`: skip only that event object (0: whichever runs, a boss intro's).
+    void WantSkip(std::uint64_t main, std::uint64_t only = 0) {
         std::lock_guard lock(mutex_);
         main_ = main;
         skip_ = true;
+        skip_only_ = only;
     }
 
     std::optional<CoopPuppet::Call> Step(CoopPuppet::Guest& guest, bool after_call) {
@@ -169,6 +171,10 @@ public:
                 guest.Read(session + kSessionCount, &count, 4) &&
                 guest.Read(session + kSessionCurrent, &current, 4) && current < count &&
                 guest.Read(events + 8ull * current, &event, 8) && event != 0) {
+                if (skip_only_ != 0 && event != skip_only_) {
+                    LOG_INFO(Core, "coop: boss: the event to skip ended, another runs ({:#x}): not skipped", event);
+                    return std::nullopt;
+                }
                 CoopPuppet::Call c;
                 c.function = main_ + kForceSkip;
                 c.x[0] = event;
@@ -195,6 +201,7 @@ private:
     std::uint64_t main_ = 0;
     std::optional<Move> move_;
     bool skip_ = false;
+    std::uint64_t skip_only_ = 0;
 };
 
 struct Glue {
@@ -582,6 +589,14 @@ bool MoveLink(Core::System& system, std::uint64_t main_base, const Vec& to) {
 
 bool FaceLink(Core::System& system, std::uint64_t main_base, float x, float z) {
     return main_base != 0 && TheGlue().on && TheGlue().AskFace(system, main_base, x, z);
+}
+
+bool SkipEvent(std::uint64_t main_base, std::uint64_t event) {
+    if (main_base == 0 || event == 0 || !TheGlue().on) {
+        return false;
+    }
+    TheGlue().mover.WantSkip(main_base, event);
+    return true;
 }
 
 void OnEvent(const coop::net::Event& event) {

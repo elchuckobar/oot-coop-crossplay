@@ -8,13 +8,12 @@ Voraussetzungen: Apple-Silicon-Mac, eine **funktionierende nxnative-App** des Sp
 1. Falls noch nicht da:
    ```sh
    xcode-select --install
-   brew install cmake python gh
-   gh auth login        # das Repo ist privat
+   brew install cmake python
    ```
 2. Repo holen und Setup starten:
    ```sh
    mkdir -p ~/Projects && cd ~/Projects
-   gh repo clone elchuckobar/oot-coop-crossplay
+   git clone https://github.com/elchuckobar/oot-coop-crossplay
    cd oot-coop-crossplay
    sh crossplay/setup-mac.sh
    ```

@@ -551,3 +551,99 @@ TEST_CASE("no story cutscene shared in 0.11.3 stops being shared unless the game
     }
     CHECK(dropped == allowed.size());
 }
+
+TEST_CASE("a joined story cutscene that holds our Link after its starter's ended is skipped (Dm_HrlField_0000)") {
+    using CoopSharedScenes::kSkipAgainUs;
+    using CoopSharedScenes::kStuckUs;
+    constexpr std::uint64_t s = 1'000'000;
+    CoopSharedScenes::Stuck stuck;
+    CHECK(stuck.Starter() == 0);
+    CHECK_FALSE(stuck.Frame(true, true, false, 1 * s));  // nothing joined: our own events are never skipped
+    stuck.Joined(1, "Dm_HrlField_0000", 10 * s);
+    CHECK(stuck.Starter() == 1);
+    CHECK_FALSE(stuck.Frame(false, false, true, 10 * s));  // asked, not taken yet
+    stuck.Taken("Dm_HrlField_0000", 10 * s);
+    CHECK_FALSE(stuck.Frame(true, true, true, 11 * s));   // our game plays it, theirs plays too
+    CHECK_FALSE(stuck.Frame(true, true, true, 100 * s));  // a long cutscene is never cut while theirs plays
+    CHECK_FALSE(stuck.Frame(true, true, false, 101 * s)); // theirs ended
+    CHECK_FALSE(stuck.Frame(std::nullopt, false, false, 102 * s));  // a frame not read (a load) is not the end
+    CHECK(stuck.Starter() == 1);
+    CHECK_FALSE(stuck.Frame(true, true, false, 101 * s + kStuckUs - 1));
+    CHECK(stuck.Frame(true, true, false, 101 * s + kStuckUs));       // ours still holds our Link: skipped
+    CHECK_FALSE(stuck.Frame(true, true, false, 101 * s + kStuckUs + 1));  // not asked again at once
+    CHECK(stuck.Frame(true, true, false, 101 * s + kStuckUs + kSkipAgainUs));  // still there: again
+    CHECK_FALSE(stuck.Frame(false, false, false, 120 * s));  // over
+    CHECK(stuck.Starter() == 0);
+    const auto notes = stuck.TakeNotes();
+    REQUIRE(notes.size() == 3);
+    CHECK(notes[0] == "player 1's story cutscene Dm_HrlField_0000 still holds our Link 15 s after theirs ended: "
+                      "skipped (try 1)");
+    CHECK(notes[2] == "the skipped story cutscene Dm_HrlField_0000 is over");
+}
+
+TEST_CASE("a stuck joined cutscene: the starter's next cutscene restarts the wait, a starter who left counts as out") {
+    using CoopSharedScenes::kStuckUs;
+    constexpr std::uint64_t s = 1'000'000;
+    CoopSharedScenes::Stuck stuck;
+    stuck.Joined(3, "Dm_Kokiri_0155", 0);
+    stuck.Taken("Dm_Kokiri_0155", 0);
+    CHECK_FALSE(stuck.Frame(true, true, false, 1 * s));                 // theirs is over already
+    CHECK_FALSE(stuck.Frame(true, true, true, 1 * s + kStuckUs - 1));   // they are in a cutscene again
+    CHECK_FALSE(stuck.Frame(true, true, false, 1 * s + kStuckUs));      // out again: the 15 s count from here
+    CHECK_FALSE(stuck.Frame(true, true, std::nullopt, 1 * s + 2 * kStuckUs - 1));  // they left
+    CHECK(stuck.Frame(true, true, std::nullopt, 1 * s + 2 * kStuckUs));
+    const auto notes = stuck.TakeNotes();
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0].find("15 s after they left: skipped (try 1)") != std::string::npos);
+}
+
+TEST_CASE("a stuck joined cutscene: only a join our game took and ran is watched, and the skip gives up") {
+    using CoopSharedScenes::kSkipAgainUs;
+    using CoopSharedScenes::kSkipTries;
+    using CoopSharedScenes::kStartUs;
+    using CoopSharedScenes::kStuckUs;
+    using CoopSharedScenes::kTakeUs;
+    constexpr std::uint64_t s = 1'000'000;
+    CoopSharedScenes::Stuck stuck;
+    stuck.Joined(2, "Dm_Deku_0000", 0);
+    // A talk of ours that started before the requester asked (or ran instead of a refused ask): not the join.
+    CHECK_FALSE(stuck.Frame(true, true, false, 1 * s));
+    stuck.Taken("Dm_Other_0000", 2 * s);  // another ask our game took
+    CHECK_FALSE(stuck.Frame(true, true, false, kTakeUs));  // ours not taken in time: not watched
+    CHECK(stuck.Starter() == 0);
+    stuck.Taken("Dm_Deku_0000", kTakeUs + 1);  // too late
+    CHECK_FALSE(stuck.Frame(true, true, false, 1 * s + kStuckUs));
+    CHECK_FALSE(stuck.Frame(true, true, false, kTakeUs + 2 * kStuckUs));
+
+    // Taken, but no event follows: not watched either.
+    stuck.Joined(2, "Dm_Deku_0000", 50 * s);
+    stuck.Taken("Dm_Deku_0000", 51 * s);
+    CHECK_FALSE(stuck.Frame(false, false, false, 51 * s + kStartUs));
+    CHECK(stuck.Starter() == 0);
+
+    stuck.Joined(2, "Dm_Deku_0000", 100 * s);
+    stuck.Taken("Dm_Deku_0000", 100 * s);
+    int skips = 0;
+    for (std::uint64_t t = 100 * s; t <= 100 * s + kStuckUs + (kSkipTries + 3) * kSkipAgainUs; t += kSkipAgainUs) {
+        skips += stuck.Frame(true, true, false, t) ? 1 : 0;
+    }
+    CHECK(skips == kSkipTries);
+    const auto notes = stuck.TakeNotes();
+    REQUIRE_FALSE(notes.empty());
+    CHECK(notes.back() == "player 2's story cutscene Dm_Deku_0000 still holds our Link after 5 skips: left to the game");
+}
+
+TEST_CASE("a joined cutscene that lets our Link go and runs on is not skipped") {
+    using CoopSharedScenes::kStuckUs;
+    constexpr std::uint64_t s = 1'000'000;
+    CoopSharedScenes::Stuck stuck;
+    stuck.Joined(1, "Dm_HrlField_0000", 0);
+    stuck.Taken("Dm_HrlField_0000", 0);
+    CHECK_FALSE(stuck.Frame(true, true, true, 1 * s));    // both Links in it
+    CHECK_FALSE(stuck.Frame(true, false, false, 2 * s));  // it runs on, both Links free (tests/host/event_owner_test.cpp)
+    CHECK_FALSE(stuck.Frame(true, false, false, 2 * s + 2 * kStuckUs));
+    CHECK(stuck.Starter() == 1);                           // still watched: it may take our Link again
+    CHECK_FALSE(stuck.Frame(true, true, false, 40 * s));  // it does: the wait counts from here
+    CHECK_FALSE(stuck.Frame(true, true, false, 40 * s + kStuckUs - 1));
+    CHECK(stuck.Frame(true, true, false, 40 * s + kStuckUs));
+}

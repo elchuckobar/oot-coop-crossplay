@@ -190,6 +190,8 @@ private:
 using Reader = bool (*)(void* context, std::uint64_t address, void* out, std::size_t size);
 std::optional<std::string> FindRunningEvent(Reader read, void* context, std::uint64_t main,
                                             const std::vector<std::string_view>& names);
+// The game's current event object (the session's list at its current index, as above); 0: none, or not readable.
+std::uint64_t CurrentEvent(Reader read, void* context, std::uint64_t main);
 // The gimmick events with a place in `scene` (Places()), each once.
 std::vector<std::string_view> EventsIn(std::string_view scene);
 

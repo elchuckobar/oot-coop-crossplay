@@ -1,16 +1,17 @@
 #include "saved_hosts.hpp"
 
 #include <cassert>
-#include <unistd.h>
 
 using namespace coop_nxnative;
 
 int main() {
   @autoreleasepool {
-    // A suite of this run's own: the player's saved hosts are not touched. Synthetic addresses only.
-    NSString* suite = [NSString stringWithFormat:@"org.ootcoop.mac.test.%d", getpid()];
+    // A suite of the test's own, emptied at the end: the player's saved hosts are not touched. One name for every
+    // run, so the file macOS keeps for it is one file, not one per run. Synthetic addresses only.
+    NSString* suite = @"org.ootcoop.mac.test";
     NSUserDefaults* store = saved_settings(suite);
     assert(store);
+    [store removePersistentDomainForName:suite];  // what a run that stopped half-way left
     assert(saved_host_names(store).count == 0);
     assert(!save_host(store, @"  ", @"100.64.1.2:27510", @"27510", @"secret"));
     assert(!save_host(store, @"Max", @" ", @"27510", @"secret"));

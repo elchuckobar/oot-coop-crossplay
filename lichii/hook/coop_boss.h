@@ -372,6 +372,11 @@ bool AskSceneChange(Core::System& system, std::uint64_t main_base, std::string_v
 bool MoveLink(Core::System& system, std::uint64_t main_base, const Vec& to);
 // - test only (`face X Z`): our Link turned on the spot to face the world point (x, z).
 bool FaceLink(Core::System& system, std::uint64_t main_base, float x, float z);
+// - the game's own skip of `event`, the event object running when it was decided (CoopLiveEvents::CurrentEvent),
+//   as a boss intro is skipped; for a joined story cutscene that holds our Link after its starter's ended
+//   (coop_shared_scenes.h, Stuck). Not skipped when another event runs by the time the calc thread gets to it.
+//   False when the game is not up or boss rooms are off (LICHII_COOP_BOSS=0: no caller on the calc thread).
+bool SkipEvent(std::uint64_t main_base, std::uint64_t event);
 
 // Boss cutscenes for the area (coop_boss_scenes.h), present thread, for the hook:
 // - our game's PlayerStatus.MaxLife this frame (nothing: unread);

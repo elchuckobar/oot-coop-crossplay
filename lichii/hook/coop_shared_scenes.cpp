@@ -256,6 +256,79 @@ std::vector<std::string> Joiner::TakeNotes() {
     return out;
 }
 
+void Stuck::Joined(std::uint8_t player, const std::string& name, std::uint64_t now_us) {
+    state_ = State::asked;
+    player_ = player;
+    name_ = name;
+    since_us_ = now_us;
+    out_since_us_.reset();
+    tries_ = 0;
+}
+
+void Stuck::Taken(const std::string& name, std::uint64_t now_us) {
+    if (state_ == State::asked && name == name_) {
+        state_ = State::taken;
+        since_us_ = now_us;
+    }
+}
+
+bool Stuck::Frame(std::optional<bool> event_state, bool link_held, std::optional<bool> starter_in_cutscene,
+                  std::uint64_t now_us) {
+    if (!event_state) {
+        return false;  // not read this frame (a load): not the event's end
+    }
+    const bool event_running = *event_state;
+    if (state_ == State::asked || (state_ == State::taken && !event_running)) {
+        if (now_us >= since_us_ + (state_ == State::asked ? kTakeUs : kStartUs)) {
+            state_ = State::idle;  // our game did not take it, or took it and did not run it: nothing of theirs here
+        }
+        return false;
+    }
+    if (state_ == State::taken) {
+        state_ = State::playing;  // the requester asks only when no event runs: this one is the join
+    }
+    if (state_ != State::playing) {
+        return false;
+    }
+    if (!event_running) {
+        if (tries_ > 0) {
+            notes_.push_back("the skipped story cutscene " + name_ + " is over");
+        }
+        state_ = State::idle;
+        return false;
+    }
+    if (!link_held || starter_in_cutscene.value_or(false)) {
+        out_since_us_.reset();  // our Link is free (the event runs on without it), or theirs still plays (or their next)
+        return false;
+    }
+    if (!out_since_us_) {
+        out_since_us_ = now_us;
+    }
+    if (now_us < *out_since_us_ + kStuckUs || tries_ > kSkipTries ||
+        (tries_ > 0 && now_us < skipped_us_ + kSkipAgainUs)) {
+        return false;
+    }
+    if (tries_ == kSkipTries) {
+        ++tries_;
+        notes_.push_back("player " + std::to_string(player_) + "'s story cutscene " + name_ +
+                         " still holds our Link after " + std::to_string(kSkipTries) + " skips: left to the game");
+        return false;
+    }
+    ++tries_;
+    skipped_us_ = now_us;
+    notes_.push_back("player " + std::to_string(player_) + "'s story cutscene " + name_ + " still holds our Link " +
+                     std::to_string(kStuckUs / 1'000'000) + " s after " +
+                     (starter_in_cutscene ? "theirs ended" : "they left") + ": skipped (try " +
+                     std::to_string(tries_) + ")");
+    return true;
+}
+
+std::vector<std::string> Stuck::TakeNotes() {
+    std::vector<std::string> out;
+    out.swap(notes_);
+    return out;
+}
+
 std::span<const Need> Needs(std::string_view name) {
     // Saria's gift: after the Deku Tree's last scene, or once the Kokiri at
     // the forest exit has stepped aside (a randomizer's open forest).

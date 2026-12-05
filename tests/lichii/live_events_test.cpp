@@ -356,6 +356,15 @@ std::optional<std::string> Find(Mem& m, const std::vector<std::string_view>& nam
 
 } // namespace
 
+TEST_CASE("live events: the current event object, 0 when none runs") {
+    Mem m = Running();
+    CHECK(CoopLiveEvents::CurrentEvent(&ReadMem, &m, kMain) == kEvent);
+    m.Put32(kSession + addr::kSessionCurrent, 1);  // past the list
+    CHECK(CoopLiveEvents::CurrentEvent(&ReadMem, &m, kMain) == 0);
+    m.Put64(kManager + addr::kEventSession, 0);  // no event runs
+    CHECK(CoopLiveEvents::CurrentEvent(&ReadMem, &m, kMain) == 0);
+}
+
 TEST_CASE("live events: the Deku Tree's gimmick events with a place, each once") {
     const auto deku = CoopLiveEvents::EventsIn(kDeku);
     CHECK(std::count(deku.begin(), deku.end(), std::string_view(kPlatform)) == 1);

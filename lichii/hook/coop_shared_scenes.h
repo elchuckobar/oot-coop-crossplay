@@ -230,6 +230,7 @@ private:
             if (why.empty()) {
                 done_.insert(taken.name);
                 joined_.insert(taken.name);
+                last_starter_ = taken.player;
                 notes_.push_back("player " + std::to_string(taken.player) + " started the story cutscene " +
                                  taken.name + (taken.held ? " earlier, now near us: playing it here too (late)"
                                                           : " near us: playing it here too"));
@@ -245,6 +246,8 @@ public:
     // Log lines since the last call.
     std::vector<std::string> TakeNotes();
     std::size_t Waiting() const { return pending_.size(); }
+    // The player whose start Next returned last.
+    std::uint8_t LastStarter() const { return last_starter_; }
 
 private:
     struct Pending {
@@ -266,6 +269,54 @@ private:
     std::vector<Pending> pending_;
     std::set<std::string> done_;    // asked, sent or played here this visit
     std::set<std::string> joined_;  // asked because another player started it
+    std::uint8_t last_starter_ = 0;
+    std::vector<std::string> notes_;
+};
+
+// A joined cutscene that does not end (two players' logs, 2026-12-05). The owl at the entrance of Hyrule Field
+// (Dm_HrlField_0000), started by one game and joined by the other, held the joining player's Link for over 90 s
+// after the starter's had ended (`our Link is still in its event after 90 s (0 actors claimed)`), and that
+// player quit the game; they hosted, so the group went back to their last save. Why it hung is not known (most
+// likely the owl is made by the starter's own trigger, which the joining game never ran; a run must show it).
+// A joined cutscene is the starter's: once the starter has been out of every cutscene (status in_cutscene) for
+// kStuckUs, or has left, while ours still holds our Link, ours is skipped with the game's own skip, as a boss
+// intro is (CoopBoss::SkipEvent). Its result comes by the shared flags, as for a start not joined.
+inline constexpr std::uint64_t kStuckUs = 15'000'000;
+// A join our game took (Requester::OnTaken names it) runs within kStartUs; one not taken within the requester's
+// wait, or taken and not run, is not watched (an event that started before the ask, or that the game ran instead
+// of a refused ask, is not the starter's).
+inline constexpr std::uint64_t kStartUs = 2'000'000;
+inline constexpr std::uint64_t kTakeUs = kJoinUs + kStartUs;
+// While the event still holds our Link the skip is asked again this often, at most kSkipTries times.
+inline constexpr std::uint64_t kSkipAgainUs = 1'000'000;
+inline constexpr int kSkipTries = 5;
+
+class Stuck {
+public:
+    // We asked our game for `name`, `player`'s start (Joiner::Next, Joiner::LastStarter).
+    void Joined(std::uint8_t player, const std::string& name, std::uint64_t now_us);
+    // Our game took the ask `name` (Requester::OnTaken): the event it runs next is the join.
+    void Taken(const std::string& name, std::uint64_t now_us);
+    // The player whose cutscene ours follows; 0: none watched.
+    std::uint8_t Starter() const { return state_ == State::idle ? 0 : player_; }
+    // Once a frame: whether an event runs in our game, whether it holds our Link (our_link_in_event: an event can
+    // let our Link go and run on, coop/host/event_owner.hpp), and whether the starter is in a cutscene now
+    // (nothing: they left, or are not known). True when our game is to skip the event it runs now.
+    // An event state not read this frame (nothing) changes nothing.
+    bool Frame(std::optional<bool> event_running, bool link_held, std::optional<bool> starter_in_cutscene,
+               std::uint64_t now_us);
+    // Log lines since the last call.
+    std::vector<std::string> TakeNotes();
+
+private:
+    enum class State { idle, asked, taken, playing };
+    State state_ = State::idle;
+    std::uint8_t player_ = 0;
+    std::string name_;
+    std::uint64_t since_us_ = 0;                 // when asked, then when taken
+    std::optional<std::uint64_t> out_since_us_;  // our Link held with the starter out of cutscenes (or gone) since
+    std::uint64_t skipped_us_ = 0;
+    int tries_ = 0;
     std::vector<std::string> notes_;
 };
 

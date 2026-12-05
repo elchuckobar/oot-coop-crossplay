@@ -608,7 +608,10 @@ public:
                 const auto mark = [](const std::string& name) {
                     LOG_INFO(Core, "coop: event: our game was asked for another player's event {}", name);
                 };
-                live_requester_.OnTaken(mark);
+                live_requester_.OnTaken([this, mark](const std::string& name) {
+                    mark(name);
+                    shared_taken_ = name;  // under live_mutex_ (Step's): SharedScenes hands it to shared_stuck_
+                });
                 eye_switch_.OnSet(mark);
             }
             CoopSvc::AddCaller(CoopCallerOrders::kLiveEvents, [this](CoopPuppet::Guest& guest, bool after_call, std::uint64_t result,
@@ -2724,6 +2727,8 @@ private:
     // Shared story cutscenes (coop_shared_scenes.h).
     bool shared_scenes_ = false;  // LICHII_COOP_SHARED_CUTSCENES, needs live events
     CoopSharedScenes::Joiner shared_joiner_;
+    CoopSharedScenes::Stuck shared_stuck_;  // a joined cutscene that does not end (Dm_HrlField_0000)
+    std::string shared_taken_;  // the last ask our game took (Requester::OnTaken); under live_mutex_
     CoopLiveEvents::StartSource story_source_;  // our own story cutscene starts
     std::uint64_t story_cursor_ = 0, story_scan_only_ = 0, story_refused_ = 0;
     std::vector<coop::protocol::DungeonEvent> story_events_in_;  // under dungeon_events_mutex_  // deku-dungeon-2: our own gimmick event starts
@@ -2903,6 +2908,40 @@ private:
             // #251: with the room it was joined in (not asked while our Link is in another room).
             live_requester_.Want(*name, here.scene, now_us, CoopSharedScenes::kJoinUs,
                                  here.dungeon ? here.room : std::nullopt);
+            shared_taken_.clear();
+            shared_stuck_.Joined(shared_joiner_.LastStarter(), *name, now_us);
+        }
+        {
+            std::lock_guard lock(live_mutex_);
+            if (!shared_taken_.empty()) {
+                shared_stuck_.Taken(shared_taken_, now_us);
+                shared_taken_.clear();
+            }
+        }
+        // A joined cutscene that holds our Link after its starter's ended (coop_shared_scenes.h, Stuck): the
+        // game's own skip, as a boss intro's.
+        std::optional<bool> starter_in_cutscene;
+        if (const std::uint8_t starter = shared_stuck_.Starter(); starter != 0) {
+            session_->with_presence([&](coop::presence::Presence& p) {
+                if (const auto* player = p.player(starter)) {
+                    starter_in_cutscene = player->has_flag(proto::status::in_cutscene);
+                }
+                return 0;
+            });
+        }
+        // Unread this frame (a load): the watch waits, it does not take it for the event's end.
+        const std::optional<bool> event_state = reading ? reading->event_running : std::nullopt;
+        if (shared_stuck_.Frame(event_state, OurLinkInEvent(reading), starter_in_cutscene, now_us)) {
+            // The event object that holds our Link now: the calc thread skips only that one.
+            const std::uint64_t event =
+                view.game && memory ? CoopLiveEvents::CurrentEvent(&ReadGuest, &*memory, base_) : 0;
+            if (!CoopBoss::SkipEvent(view.game ? base_ : 0, event)) {
+                LOG_INFO(Core, "coop: cutscene: not skipped: the game or its event is not readable, or boss rooms "
+                               "are off (LICHII_COOP_BOSS=0)");
+            }
+        }
+        for (const auto& line : shared_stuck_.TakeNotes()) {
+            LOG_INFO(Core, "coop: cutscene: {}", line);
         }
     }
 
