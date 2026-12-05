@@ -100,7 +100,7 @@ password = <Passwort von Chuck>
 Funktioniert mit jedem Internetanschluss, kein Port muss geöffnet werden.
 1. Tailscale installieren: https://tailscale.com/download/windows, anmelden.
 2. Chuck teilt dir seinen Mac in Tailscale (du bekommst eine Einladung per Link/Mail) **oder** du meldest dich in seinem Tailnet an. Annehmen.
-3. Chuck hostet und schickt dir seine **Tailscale-Zeile** (`100.x.y.z:27510 …`). Einfügen in `Join.bat` wie oben.
+3. Chuck hostet und schickt dir seine **Tailscale-Zeile** (`100.x.y.z:27510 …`). Einfügen in `Join.bat` wie oben. Die Zeile bleibt gültig, solange Chuck sein Passwort nicht ändert: beim nächsten Mal einfach wieder dieselbe einfügen.
 4. Fragt die Firewall erneut: für `lichii.exe` **private und öffentliche** Netzwerke erlauben.
 
 ### Übers Internet ohne VPN
@@ -125,7 +125,7 @@ Chuck wählt „Host online“ und schickt dir einen langen Einladungscode. Klap
 | „No keys“ / Spiel taucht nicht auf | `emulator\user\keys\prod.keys` muss direkt dort liegen (nicht eine Ebene tiefer). Emulator neu starten. |
 | Emulator stürzt ab (nach Kopieren o. Update) | Emulator schließen, nur den Ordner `emulator\user\cache\shader` löschen. |
 | Ruckelt stark | „Preparing shaders“ komplett durchlaufen lassen; die ersten 10–15 Minuten Spielzeit ruckeln normal; Grafiktreiber aktualisieren. |
-| `wrong join password` | Chucks aktuelle Zeile neu einfügen (er bekommt bei jedem Hosten ein neues Passwort). |
+| `wrong join password` | Chucks aktuelle Zeile neu einfügen. Normalerweise bleibt sein Passwort gleich (sein Mac merkt es sich), nur wenn er ein neues setzt, brauchst du eine neue Zeile. |
 | `server refused: …` | Der Grund steht dahinter (z. B. anderes Protokoll → falsches Kit; Spielversion ≠ 1.1.1). |
 | Verbindet gar nicht | Gleiches WLAN? Sonst Tailscale. Firewall-Freigabe prüfen. |
 
