@@ -275,6 +275,15 @@ constexpr bool GearIsUnsafe(std::string_view name) {
     return name.find("Hookshot") != std::string_view::npos ||
            name.find("Longshot") != std::string_view::npos;
 }
+// A ranged piece held in the hand (slingshot, bow, boomerang, hookshot). On a
+// game where null reads cannot give 0 (nxnative on a Mac), the slingshot did
+// the same as the Hookshot above (2026-12-05): the Mac game faulted at guest
+// 0x7d8 one frame after the puppet's `equipment slot 3 in hand`, the
+// missing-Player read every held piece makes. There every such piece stays
+// off the puppet; its player's own Link still shows it.
+inline bool GearIsRanged(std::string_view name) {
+    return name.rfind("Weapon_Range_", 0) == 0;
+}
 // The equipment slot each of them lands in (seen in the game: the sword in
 // slot 0, the shield in slot 4, the slingshot in slot 3); -1: not a piece
 // that is drawn or put away.

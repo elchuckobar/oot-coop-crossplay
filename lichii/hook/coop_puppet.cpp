@@ -1228,7 +1228,9 @@ std::string SlotsText(Guest& guest, std::uint64_t actor, std::optional<std::uint
 }  // namespace
 
 bool Director::LeftOff(const std::string& name) const {
-    return GearIsUnsafe(name) && !UnsafeSwitch().value_or(null_reads_zero_.load());
+    const bool zero = null_reads_zero_.load();
+    const bool unsafe = GearIsUnsafe(name) || (!zero && GearIsRanged(name));
+    return unsafe && !UnsafeSwitch().value_or(zero);
 }
 
 // Character Select: the mod's colour routine for a character's puppet (its player's Customize options), once
